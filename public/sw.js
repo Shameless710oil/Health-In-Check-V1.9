@@ -1,5 +1,5 @@
 const SHELL_CACHE = 'fci-pwa-shell-v3';
-const DATA_CACHE = 'fci-pwa-data-v3';
+const DATA_CACHE = 'fci-pwa-data-v4';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
@@ -24,22 +24,30 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Never cache POST requests or serverless /api/generate & /api/checkout mutations
-  if (req.method !== 'GET' || url.pathname.startsWith('/api/')) {
-    return;
-  }
-
-  // Network-first with offline cache fallback for OpenFDA recall feed
-  if (url.hostname.includes('api.fda.gov')) {
+  // Network-first with offline cache fallback for FDA recall feed
+  if (url.pathname === '/api/recalls' || url.hostname.includes('api.fda.gov')) {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(DATA_CACHE).then((cache) => cache.put(req, clone));
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(DATA_CACHE).then((cache) => cache.put(req, clone));
+          }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(async () => {
+          const cached = await caches.match(req);
+          return cached || new Response(JSON.stringify({ recalls: [], error: 'Offline' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        })
     );
+    return;
+  }
+
+  // Never cache POST requests or serverless /api/ mutations
+  if (req.method !== 'GET' || url.pathname.startsWith('/api/')) {
     return;
   }
 

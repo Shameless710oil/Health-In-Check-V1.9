@@ -43,7 +43,7 @@ const LegalModal: React.FC<LegalModalProps> = ({ onAccept, isOpen, isViewOnly = 
         </div>
 
         {/* Footer / Actions */}
-        <div className="p-6 border-t border-slate-800 bg-slate-900 rounded-b-2xl">
+        <div className="p-6 border-t border-slate-800 bg-slate-900 rounded-b-2xl space-y-3">
           {isViewOnly ? (
             <button
               onClick={onClose}
@@ -65,6 +65,16 @@ const LegalModal: React.FC<LegalModalProps> = ({ onAccept, isOpen, isViewOnly = 
                 </button>
             </div>
           )}
+          <div className="text-center pt-1">
+            <a
+              href="/privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline"
+            >
+              View Privacy Policy
+            </a>
+          </div>
         </div>
       </div>
     </div>

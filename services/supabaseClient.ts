@@ -1,43 +1,67 @@
-
 import { createClient } from '@supabase/supabase-js';
 
-/**
- * Health-In-Check Supabase Configuration
- * 
- * Secure connection to the multi-agent backend and user vault.
- */
+export interface ResolvedSupabaseClientConfig {
+  url: string;
+  key: string;
+  isConfigured: boolean;
+}
 
-// CRITICAL: Keys must be loaded from Environment Variables.
-// Do not hardcode secrets in this file.
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const isPlaceholderValue = (val: string): boolean => {
+  const lower = val.trim().toLowerCase();
+  return (
+    !lower ||
+    lower.includes('placeholder') ||
+    lower.includes('your_supabase_') ||
+    lower === 'undefined' ||
+    lower === 'null'
+  );
+};
 
-// Validate Environment
-if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+export function resolveSupabaseClientConfig(
+  overrideEnv?: Record<string, string | undefined>
+): ResolvedSupabaseClientConfig {
+  const metaEnv =
+    overrideEnv === undefined && typeof import.meta !== 'undefined' && (import.meta as any).env
+      ? ((import.meta as any).env as Record<string, string | undefined>)
+      : {};
+  const procEnv =
+    overrideEnv !== undefined
+      ? overrideEnv
+      : typeof process !== 'undefined' && process.env
+        ? process.env
+        : {};
+
+  const url = String(
+    procEnv.SUPABASE_URL ||
+      procEnv.VITE_SUPABASE_URL ||
+      metaEnv.VITE_SUPABASE_URL ||
+      ''
+  ).trim();
+
+  const key = String(
+    procEnv.SUPABASE_PUBLISHABLE_KEY ||
+      procEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      metaEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      procEnv.SUPABASE_ANON_KEY ||
+      procEnv.VITE_SUPABASE_ANON_KEY ||
+      metaEnv.VITE_SUPABASE_ANON_KEY ||
+      ''
+  ).trim();
+
+  const isConfigured = !isPlaceholderValue(url) && !isPlaceholderValue(key);
+  return { url, key, isConfigured };
+}
+
+const resolvedConfig = resolveSupabaseClientConfig();
+
+if (!resolvedConfig.isConfigured) {
   console.warn(
-    "⚠️ Supabase credentials are missing. The application will fall back to local storage mode or block access.",
-    "Please create a .env.local file using .env.example as a template."
+    'Supabase credentials are missing. The application will run in Guest / Local Vault mode until Supabase env vars are configured.'
   );
 }
 
-// Flag to check if we have a valid configuration.
-export const isSupabaseConfigured = 
-  !!SUPABASE_URL && 
-  !!SUPABASE_ANON_KEY;
+export const isSupabaseConfigured = resolvedConfig.isConfigured;
 
-// Initialize the client. 
-// If config is missing, we return a dummy client to prevent crash, 
-// but authService will detect 'isSupabaseConfigured' is false and fallback to local mode.
-export const supabase = isSupabaseConfigured 
-  ? createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!)
+export const supabase = isSupabaseConfigured
+  ? createClient(resolvedConfig.url, resolvedConfig.key)
   : createClient('https://placeholder.supabase.co', 'placeholder-key');
-
-/**
- * DATABASE SCHEMA & SECURITY POLICIES
- * 
- * Please run the SQL found in your deployment documentation to set up:
- * 1. profiles (with RLS)
- * 2. scan_history (with RLS)
- * 3. food_logs (with RLS)
- * 4. beta_feedback (with RLS)
- */

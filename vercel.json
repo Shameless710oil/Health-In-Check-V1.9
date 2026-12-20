@@ -6,7 +6,7 @@
   },
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|\\.well-known/|privacy\\.html$|delete-account\\.html$|manifest\\.json$|sw\\.js$|.*\\.(?:png|ico|svg|js|css|json|txt|webp|woff2?)$).*)",
       "destination": "/index.html"
     }
   ]

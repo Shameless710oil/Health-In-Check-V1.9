@@ -3,8 +3,14 @@ import { z } from 'zod';
 import DOMPurify from 'dompurify';
 import { UserProfile, HealthGoal } from '../types';
 import { getUserProfile, saveUserProfile } from '../services/storageService';
-import { logoutUser } from '../services/authService';
+import { logoutUser, deleteCurrentAccount } from '../services/authService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
+import {
+  COMMON_ALLERGENS,
+  parseProfileItemList,
+  serializeProfileItemList,
+  getFriendlyFirstName
+} from '../services/profileHelpers';
 import { PLANS } from '../constants';
 import {
   User,
@@ -20,7 +26,13 @@ import {
   LogIn,
   CreditCard,
   Loader2,
-  MessageSquarePlus
+  MessageSquarePlus,
+  Trash2,
+  ExternalLink,
+  Plus,
+  X,
+  Check,
+  Sparkles
 } from 'lucide-react';
 import LegalModal from '../components/LegalModal';
 import BetaFeedbackModal from '../components/BetaFeedbackModal';
@@ -37,75 +49,285 @@ interface ProfileTabProps {
 const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, onRequestAuth }) => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [saved, setSaved] = useState(false);
+  const [savedSummary, setSavedSummary] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [showLegal, setShowLegal] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const [allergyItems, setAllergyItems] = useState<string[]>([]);
+  const [noAllergies, setNoAllergies] = useState(false);
+  const [allergyDraft, setAllergyDraft] = useState('');
+
+  const [medicationItems, setMedicationItems] = useState<string[]>([]);
+  const [noMedications, setNoMedications] = useState(false);
+  const [medicationDraft, setMedicationDraft] = useState('');
 
   useEffect(() => {
     const loadProfile = async () => {
       const p = await getUserProfile();
       setProfile(p);
+      const parsedAllergies = parseProfileItemList(p.allergies);
+      setAllergyItems(parsedAllergies.items);
+      setNoAllergies(parsedAllergies.isNone);
+
+      const parsedMeds = parseProfileItemList(p.medications);
+      setMedicationItems(parsedMeds.items);
+      setNoMedications(parsedMeds.isNone);
     };
     loadProfile();
   }, []);
 
   useEffect(() => {
     if (saved) {
-      const timer = setTimeout(() => setSaved(false), 3000);
+      const timer = setTimeout(() => setSaved(false), 4000);
       return () => clearTimeout(timer);
     }
   }, [saved]);
 
   const profileSchema = z.object({
-    height: z.string().max(20, "Height string too long").optional(),
-    weight: z.union([z.number().min(0, "Weight cannot be negative").max(1000, "Invalid weight"), z.literal('')]).optional(),
-    age: z.union([z.number().min(0, "Age cannot be negative").max(150, "Invalid age"), z.literal('')]).optional(),
+    username: z.string().max(60, 'Name must be 60 characters or fewer').optional(),
+    height: z.string().max(20, 'Height string too long').optional(),
+    weight: z.union([z.number().min(0, 'Weight cannot be negative').max(1000, 'Invalid weight'), z.literal('')]).optional(),
+    age: z.union([
+      z.number().int('Age must be a whole number').min(0, 'Age cannot be negative').max(150, 'Invalid age'),
+      z.literal('')
+    ]).optional(),
     goal: z.string().optional(),
     activityLevel: z.string().optional(),
-    allergies: z.string().max(500, "Too many characters").optional(),
-    medications: z.string().max(500, "Too many characters").optional(),
+    allergies: z.string().max(500, 'Too many characters').optional(),
+    medications: z.string().max(500, 'Too many characters').optional()
   });
+
+  const markDirty = () => {
+    setValidationError(null);
+    setSaved(false);
+    setSavedSummary(null);
+  };
 
   const handleChange = (field: keyof UserProfile, value: any) => {
     if (!profile) return;
-    setProfile(prev => prev ? ({ ...prev, [field]: value }) : null);
+    markDirty();
+    setProfile(prev => (prev ? { ...prev, [field]: value } : null));
+  };
+
+  const addAllergyItem = (raw: string) => {
+    const parsed = parseProfileItemList(DOMPurify.sanitize(raw));
+    if (!parsed.isNone && parsed.items.length === 0) return;
+    markDirty();
+    if (parsed.isNone) {
+      setNoAllergies(true);
+      setAllergyItems([]);
+    } else {
+      setNoAllergies(false);
+      setAllergyItems(prev => {
+        const next = [...prev];
+        for (const item of parsed.items) {
+          if (!next.some(existing => existing.toLowerCase() === item.toLowerCase())) {
+            next.push(item);
+          }
+        }
+        return next;
+      });
+    }
+    setAllergyDraft('');
+  };
+
+  const toggleCommonAllergen = (allergen: string) => {
+    markDirty();
+    const exists = allergyItems.some(item => item.toLowerCase() === allergen.toLowerCase());
+    if (exists) {
+      setAllergyItems(prev => prev.filter(item => item.toLowerCase() !== allergen.toLowerCase()));
+    } else {
+      setNoAllergies(false);
+      setAllergyItems(prev => [...prev, allergen]);
+    }
+  };
+
+  const removeAllergyItem = (itemToRemove: string) => {
+    markDirty();
+    setAllergyItems(prev => prev.filter(item => item !== itemToRemove));
+  };
+
+  const toggleNoAllergies = () => {
+    markDirty();
+    setNoAllergies(prev => {
+      const next = !prev;
+      if (next) {
+        setAllergyItems([]);
+        setAllergyDraft('');
+      }
+      return next;
+    });
+  };
+
+  const addMedicationItem = (raw: string) => {
+    const parsed = parseProfileItemList(DOMPurify.sanitize(raw));
+    if (!parsed.isNone && parsed.items.length === 0) return;
+    markDirty();
+    if (parsed.isNone) {
+      setNoMedications(true);
+      setMedicationItems([]);
+    } else {
+      setNoMedications(false);
+      setMedicationItems(prev => {
+        const next = [...prev];
+        for (const item of parsed.items) {
+          if (!next.some(existing => existing.toLowerCase() === item.toLowerCase())) {
+            next.push(item);
+          }
+        }
+        return next;
+      });
+    }
+    setMedicationDraft('');
+  };
+
+  const removeMedicationItem = (itemToRemove: string) => {
+    markDirty();
+    setMedicationItems(prev => prev.filter(item => item !== itemToRemove));
+  };
+
+  const toggleNoMedications = () => {
+    markDirty();
+    setNoMedications(prev => {
+      const next = !prev;
+      if (next) {
+        setMedicationItems([]);
+        setMedicationDraft('');
+      }
+      return next;
+    });
   };
 
   const handleSave = async () => {
     if (!profile) return;
+    setValidationError(null);
+
+    let finalAllergies = allergyItems;
+    let finalNoAllergies = noAllergies;
+    if (allergyDraft.trim()) {
+      const parsedDraft = parseProfileItemList(DOMPurify.sanitize(allergyDraft));
+      if (parsedDraft.isNone) {
+        finalAllergies = [];
+        finalNoAllergies = true;
+      } else if (parsedDraft.items.length > 0) {
+        finalAllergies = [...finalAllergies];
+        for (const item of parsedDraft.items) {
+          if (!finalAllergies.some(i => i.toLowerCase() === item.toLowerCase())) {
+            finalAllergies.push(item);
+          }
+        }
+        finalNoAllergies = false;
+      }
+      setAllergyItems(finalAllergies);
+      setNoAllergies(finalNoAllergies);
+      setAllergyDraft('');
+    }
+
+    let finalMeds = medicationItems;
+    let finalNoMeds = noMedications;
+    if (medicationDraft.trim()) {
+      const parsedDraft = parseProfileItemList(DOMPurify.sanitize(medicationDraft));
+      if (parsedDraft.isNone) {
+        finalMeds = [];
+        finalNoMeds = true;
+      } else if (parsedDraft.items.length > 0) {
+        finalMeds = [...finalMeds];
+        for (const item of parsedDraft.items) {
+          if (!finalMeds.some(i => i.toLowerCase() === item.toLowerCase())) {
+            finalMeds.push(item);
+          }
+        }
+        finalNoMeds = false;
+      }
+      setMedicationItems(finalMeds);
+      setNoMedications(finalNoMeds);
+      setMedicationDraft('');
+    }
+
+    const serializedAllergies = serializeProfileItemList(finalAllergies, finalNoAllergies);
+    const serializedMedications = serializeProfileItemList(finalMeds, finalNoMeds);
+    const sanitizedName = DOMPurify.sanitize(profile.username || '').trim();
 
     try {
       profileSchema.parse({
+        username: sanitizedName,
         height: profile.height,
         weight: profile.weight,
         age: profile.age,
         goal: profile.goal,
         activityLevel: profile.activityLevel,
-        allergies: profile.allergies,
-        medications: profile.medications
+        allergies: serializedAllergies,
+        medications: serializedMedications
       });
     } catch (e: any) {
-      alert(e.errors?.[0]?.message || "Invalid profile data");
+      setValidationError(e.errors?.[0]?.message || 'Invalid profile data');
       return;
     }
 
-    const sanitizedProfile = {
+    const sanitizedProfile: UserProfile = {
       ...profile,
+      username: sanitizedName || 'Guest',
       height: DOMPurify.sanitize(profile.height || ''),
-      allergies: DOMPurify.sanitize(profile.allergies || ''),
-      medications: DOMPurify.sanitize(profile.medications || '')
+      allergies: DOMPurify.sanitize(serializedAllergies),
+      medications: DOMPurify.sanitize(serializedMedications)
     };
 
     setSaving(true);
-    await saveUserProfile(sanitizedProfile);
-    setProfile(sanitizedProfile);
-    setSaving(false);
-    setSaved(true);
+    try {
+      await saveUserProfile(sanitizedProfile);
+      setProfile(sanitizedProfile);
+      setSaved(true);
+
+      const friendly = getFriendlyFirstName(sanitizedProfile.username);
+      const allergyDesc = finalNoAllergies
+        ? 'no allergies'
+        : finalAllergies.length > 0
+          ? `${finalAllergies.length} ${finalAllergies.length === 1 ? 'allergy' : 'allergies'}`
+          : 'allergies not set';
+      const medDesc = finalNoMeds
+        ? 'no medications'
+        : finalMeds.length > 0
+          ? `${finalMeds.length} ${finalMeds.length === 1 ? 'medication' : 'medications'}`
+          : 'medications not set';
+      setSavedSummary(
+        friendly
+          ? `Profile saved for ${friendly} — screening ${allergyDesc} & ${medDesc} on every scan.`
+          : `Profile saved — screening ${allergyDesc} & ${medDesc} on every scan.`
+      );
+    } catch (err: any) {
+      setSaved(false);
+      setSavedSummary(null);
+      setValidationError(err?.message || 'Unable to save profile right now. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleLogout = () => {
     logoutUser();
     onLogout();
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      await deleteCurrentAccount();
+      setShowDeleteConfirm(false);
+      setDeleteConfirmText('');
+      onLogout();
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Unable to delete account right now. Please try again.');
+    } finally {
+      setDeletingAccount(false);
+    }
   };
 
   if (!profile) {
@@ -118,6 +340,9 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
 
   const isGuest = !profile.email;
   const currentPlan = PLANS[profile.tier] || PLANS.FREE;
+  const friendlyFirstName = getFriendlyFirstName(profile.username);
+  const nameInputValue =
+    profile.username === 'Guest' || profile.username === 'User' ? '' : profile.username;
 
   return (
     <div className="pt-8 px-4 pb-24 min-h-screen">
@@ -135,22 +360,23 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
 
       <div className="max-w-md mx-auto">
         <div className="flex items-center gap-3 mb-6">
-          <div className="bg-orange-500/20 p-3 rounded-full">
-            <User className="w-8 h-8 text-orange-400" />
+          <div className="bg-emerald-500/15 border border-emerald-500/30 p-3 rounded-full">
+            <User className="w-8 h-8 text-emerald-400" />
           </div>
           <div>
-            <h2 className="text-2xl font-bold text-white">Your Profile</h2>
+            <h2 className="text-2xl font-bold text-white">
+              {friendlyFirstName ? `Hi, ${friendlyFirstName}` : 'Your Profile'}
+            </h2>
             <p className="text-slate-400 text-xs">{profile.email || 'Guest Mode (Local Vault)'}</p>
           </div>
         </div>
 
         <div className="space-y-6">
-          {/* Account/Subscription Card */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
             <div className="absolute top-0 right-0 p-3 opacity-5">
               <CreditCard className="w-24 h-24" />
             </div>
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">Account & Plan</h3>
+            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">Account &amp; Plan</h3>
 
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -175,7 +401,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
                 </button>
               ) : (
                 <div className="text-[11px] text-slate-500 font-semibold">
-                  Local Vault Active — Scans & preferences are saved privately on this device.
+                  Local Vault Active — Scans &amp; preferences are saved privately on this device.
                 </div>
               )
             ) : (
@@ -186,7 +412,27 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
           </div>
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
-            {/* Stats Row */}
+            <div>
+              <label
+                htmlFor="profile-name-input"
+                className="flex items-center gap-2 text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> Your Name
+              </label>
+              <input
+                id="profile-name-input"
+                type="text"
+                maxLength={60}
+                placeholder="What should we call you?"
+                value={nameInputValue}
+                onChange={(e) => handleChange('username', e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-3 text-white focus:ring-2 focus:ring-emerald-500 outline-none placeholder:text-slate-500"
+              />
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                Used to personalize your home screen, reports, and meal plans.
+              </p>
+            </div>
+
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
@@ -220,6 +466,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               </label>
               <input
                 type="number"
+                step="1"
                 placeholder="Years"
                 value={profile.age}
                 onChange={(e) => handleChange('age', e.target.value === '' ? '' : Number(e.target.value))}
@@ -227,7 +474,6 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               />
             </div>
 
-            {/* Goal Select */}
             <div>
               <label className="flex items-center gap-2 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
                 <Heart className="w-3 h-3" /> Health Goal
@@ -235,11 +481,12 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               <div className="grid grid-cols-2 gap-2">
                 {GOALS.map(g => (
                   <button
+                    type="button"
                     key={g}
                     onClick={() => handleChange('goal', g)}
-                    className={`text-xs p-2 rounded-lg border transition-all text-left ${
+                    className={`text-xs p-2.5 rounded-lg border transition-all text-left ${
                       profile.goal === g
-                        ? 'bg-orange-500/20 border-orange-500 text-orange-300'
+                        ? 'bg-orange-500/20 border-orange-500 text-orange-300 font-bold'
                         : 'bg-slate-800 border-slate-700 text-slate-400'
                     }`}
                   >
@@ -249,7 +496,6 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               </div>
             </div>
 
-            {/* Activity Level */}
             <div>
               <label className="flex items-center gap-2 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
                 <Activity className="w-3 h-3" /> Activity Level
@@ -257,49 +503,222 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               <select
                 value={profile.activityLevel}
                 onChange={(e) => handleChange('activityLevel', e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-3 text-white focus:ring-2 focus:ring-orange-500 outline-none appearance-none"
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-3 text-white focus:ring-2 focus:ring-orange-500 outline-none"
               >
                 {ACTIVITY_LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
               </select>
             </div>
 
-            {/* Allergies */}
-            <div>
-              <label className="flex items-center gap-2 text-xs font-bold text-red-400 uppercase tracking-wider mb-2">
-                <AlertCircle className="w-3 h-3" /> Allergies / Intolerances
-              </label>
-              <textarea
-                rows={2}
-                placeholder="e.g. Peanuts, Gluten, Shellfish, Dairy..."
-                value={profile.allergies}
-                onChange={(e) => handleChange('allergies', e.target.value)}
-                className="w-full bg-red-900/10 border border-red-500/30 rounded-lg p-3 text-white focus:ring-2 focus:ring-red-500 outline-none text-sm"
-              />
+            <div className="rounded-xl border border-red-500/25 bg-red-950/10 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-red-400 uppercase tracking-wider">
+                  <AlertCircle className="w-3.5 h-3.5" /> Allergies / Intolerances
+                </label>
+                {noAllergies ? (
+                  <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    Confirmed: None
+                  </span>
+                ) : allergyItems.length > 0 ? (
+                  <span className="text-[10px] font-bold text-red-300 bg-red-500/15 border border-red-500/30 px-2 py-0.5 rounded-full">
+                    {allergyItems.length} {allergyItems.length === 1 ? 'allergy' : 'allergies'} active
+                  </span>
+                ) : null}
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={noAllergies}
+                onClick={toggleNoAllergies}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border text-xs font-semibold transition-all ${
+                  noAllergies
+                    ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                    : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <span>No Known Allergies (None)</span>
+                <span
+                  className={`w-4 h-4 rounded flex items-center justify-center border ${
+                    noAllergies ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'border-slate-500'
+                  }`}
+                >
+                  {noAllergies && <Check className="w-3 h-3" />}
+                </span>
+              </button>
+
+              {!noAllergies && (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_ALLERGENS.map((allergen) => {
+                      const active = allergyItems.some(i => i.toLowerCase() === allergen.toLowerCase());
+                      return (
+                        <button
+                          key={allergen}
+                          type="button"
+                          onClick={() => toggleCommonAllergen(allergen)}
+                          className={`text-[11px] px-2.5 py-1 rounded-full border font-semibold transition-colors ${
+                            active
+                              ? 'bg-red-500/25 border-red-400 text-red-200'
+                              : 'bg-slate-800/70 border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
+                          }`}
+                        >
+                          {allergen}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={allergyDraft}
+                      onChange={(e) => setAllergyDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addAllergyItem(allergyDraft);
+                        }
+                      }}
+                      placeholder="Add an allergy (e.g. Red 40, Kiwi)..."
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:border-red-400 outline-none placeholder:text-slate-500"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Add Allergy"
+                      onClick={() => addAllergyItem(allergyDraft)}
+                      disabled={!allergyDraft.trim()}
+                      className="px-3 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add
+                    </button>
+                  </div>
+
+                  {allergyItems.length > 0 && (
+                    <ul className="space-y-1.5 pt-1">
+                      {allergyItems.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-center justify-between bg-slate-900/90 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-white"
+                        >
+                          <span className="font-semibold">{item}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item}`}
+                            onClick={() => removeAllergyItem(item)}
+                            className="text-slate-400 hover:text-red-400 p-0.5"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
             </div>
 
-            {/* Medications */}
-            <div>
-              <label className="flex items-center gap-2 text-xs font-bold text-blue-400 uppercase tracking-wider mb-2">
-                <Pill className="w-3 h-3" /> Current Medications
-              </label>
-              <textarea
-                rows={2}
-                placeholder="e.g. Warfarin, Lipitor, MAO Inhibitors..."
-                value={profile.medications}
-                onChange={(e) => handleChange('medications', e.target.value)}
-                className="w-full bg-blue-900/10 border border-blue-500/30 rounded-lg p-3 text-white focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-              />
-              <p className="text-[10px] text-slate-500 mt-2">
-                *Used to check for adverse food-drug interactions.
+            <div className="rounded-xl border border-blue-500/25 bg-blue-950/10 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-blue-400 uppercase tracking-wider">
+                  <Pill className="w-3.5 h-3.5" /> Current Medications
+                </label>
+                {noMedications ? (
+                  <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    Confirmed: None
+                  </span>
+                ) : medicationItems.length > 0 ? (
+                  <span className="text-[10px] font-bold text-blue-300 bg-blue-500/15 border border-blue-500/30 px-2 py-0.5 rounded-full">
+                    {medicationItems.length} {medicationItems.length === 1 ? 'medication' : 'medications'} tracked
+                  </span>
+                ) : null}
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={noMedications}
+                onClick={toggleNoMedications}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border text-xs font-semibold transition-all ${
+                  noMedications
+                    ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                    : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <span>No Current Medications (None)</span>
+                <span
+                  className={`w-4 h-4 rounded flex items-center justify-center border ${
+                    noMedications ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'border-slate-500'
+                  }`}
+                >
+                  {noMedications && <Check className="w-3 h-3" />}
+                </span>
+              </button>
+
+              {!noMedications && (
+                <>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={medicationDraft}
+                      onChange={(e) => setMedicationDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addMedicationItem(medicationDraft);
+                        }
+                      }}
+                      placeholder="Add a medication (e.g. Warfarin, Lipitor)..."
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:border-blue-400 outline-none placeholder:text-slate-500"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Add Medication"
+                      onClick={() => addMedicationItem(medicationDraft)}
+                      disabled={!medicationDraft.trim()}
+                      className="px-3 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add
+                    </button>
+                  </div>
+
+                  {medicationItems.length > 0 && (
+                    <ul className="space-y-1.5 pt-1">
+                      {medicationItems.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-center justify-between bg-slate-900/90 border border-blue-500/30 rounded-lg px-3 py-2 text-xs text-white"
+                        >
+                          <span className="font-semibold">{item}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item}`}
+                            onClick={() => removeMedicationItem(item)}
+                            className="text-slate-400 hover:text-blue-400 p-0.5"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+
+              <p className="text-[10px] text-slate-500">
+                *Each medication is checked individually for adverse food-drug interactions.
               </p>
             </div>
+
+            {validationError && (
+              <p className="text-xs font-semibold text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+                {validationError}
+              </p>
+            )}
 
             <button
               onClick={handleSave}
               disabled={saving}
               className={`w-full py-4 rounded-xl font-bold shadow-lg flex items-center justify-center gap-2 transition-all ${
                 saved
-                  ? 'bg-green-600 text-white'
+                  ? 'bg-emerald-600 text-white'
                   : 'bg-orange-600 hover:bg-orange-500 text-white disabled:opacity-50'
               }`}
             >
@@ -310,9 +729,16 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
                   <CheckCircle2 className="w-5 h-5" /> Saved
                 </>
               ) : (
-                "Save Profile"
+                'Save Profile'
               )}
             </button>
+
+            {savedSummary && (
+              <div className="flex items-start gap-2 text-xs font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3.5 py-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                <span>{savedSummary}</span>
+              </div>
+            )}
 
             <button
               onClick={() => setShowFeedback(true)}
@@ -329,9 +755,109 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               <ShieldAlert className="w-4 h-4" />
               View Legal Disclaimer
             </button>
+
+            <div className="pt-4 mt-2 border-t border-slate-800 space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Privacy &amp; Data
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href="/privacy.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                  Privacy Policy
+                </a>
+                <a
+                  href="/delete-account.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+                  Web Deletion Request
+                </a>
+              </div>
+
+              {!isGuest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteConfirmText('');
+                    setShowDeleteConfirm(true);
+                  }}
+                  className="w-full py-3 mt-2 bg-red-950/30 hover:bg-red-950/60 border border-red-500/30 rounded-xl text-red-400 text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Delete Account &amp; All Data
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
+          <div className="bg-slate-900 border border-red-500/40 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-red-500/15 text-red-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-white">Delete Account &amp; All Data</h3>
+                <p className="text-xs text-red-400 font-semibold">This action is permanent and cannot be undone.</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Deleting your account permanently removes your login, health profile, saved scans, daily food logs, and usage records from Supabase and this device. Prior beta feedback is anonymized.
+            </p>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                Type DELETE to confirm
+              </label>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="Type DELETE"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-white text-sm focus:border-red-500 outline-none"
+              />
+            </div>
+
+            {deleteError && (
+              <p className="text-xs font-semibold text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+                {deleteError}
+              </p>
+            )}
+
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                disabled={deletingAccount}
+                className="flex-1 py-3 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteAccount}
+                disabled={deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white text-xs font-bold transition-colors flex items-center justify-center gap-2"
+              >
+                {deletingAccount ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                Permanently Delete Account
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

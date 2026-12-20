@@ -1,143 +1,146 @@
 import { RecallFeedItem } from '../types';
 
 /**
- * Service to fetch real-time food recall data from the OpenFDA API.
- * API Documentation: https://open.fda.gov/apis/food/enforcement/
+ * Service to fetch real-time food recall data from OpenFDA via the same-origin
+ * /api/recalls proxy (avoiding browser CORS/network blocks and rate limits),
+ * with a direct OpenFDA fallback when running without an API server.
  */
 
 const OPENFDA_API_URL = 'https://api.fda.gov/food/enforcement.json';
-
-interface FDAOpenFDA {
-  // Add specific openfda fields if needed
-}
+const CLIENT_CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface FDARecallResult {
-  recall_number: string;
-  reason_for_recall: string;
-  status: string;
-  distribution_pattern: string;
-  product_quantity: string;
-  recall_initiation_date: string; // YYYYMMDD
-  state: string;
-  event_id: string;
-  product_type: string;
-  product_description: string;
-  country: string;
-  city: string;
-  recalling_firm: string;
-  report_date: string; // YYYYMMDD
-  classification: string; // "Class I", "Class II", "Class III"
-  openfda: FDAOpenFDA;
+  recall_number?: string;
+  reason_for_recall?: string;
+  recalling_firm?: string;
+  product_description?: string;
+  report_date?: string;
+  classification?: string;
+  product_type?: string;
 }
 
 interface FDAApiResponse {
-  meta: {
-    disclaimer: string;
-    terms: string;
-    license: string;
-    last_updated: string;
-    results: {
-      skip: number;
-      limit: number;
-      total: number;
-    };
-  };
-  results: FDARecallResult[];
+  results?: FDARecallResult[];
 }
 
-/**
- * Formats a YYYYMMDD string to a readable date (e.g., "Oct 15, 2023").
- */
-const formatFDADate = (dateStr: string): string => {
-  if (!dateStr || dateStr.length !== 8) return dateStr;
-  const year = dateStr.substring(0, 4);
-  const month = dateStr.substring(4, 6);
-  const day = dateStr.substring(6, 8);
+const clientCache = new Map<number, { expiresAt: number; recalls: RecallFeedItem[] }>();
 
-  // Note: Month is 0-indexed in JS Date
-  const dateObj = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+export function clearRecallCache(): void {
+  clientCache.clear();
+}
 
+const formatFDADate = (dateStr?: string): string => {
+  const clean = String(dateStr || '').trim();
+  if (clean.length !== 8) return clean || 'Recent';
+  const year = parseInt(clean.substring(0, 4), 10);
+  const month = parseInt(clean.substring(4, 6), 10);
+  const day = parseInt(clean.substring(6, 8), 10);
+  const dateObj = new Date(Date.UTC(year, month - 1, day));
   return dateObj.toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
-    day: 'numeric'
+    day: 'numeric',
+    timeZone: 'UTC',
   });
 };
 
-/**
- * Determines the risk level based on FDA classification.
- * Class I = Critical (Serious adverse health consequences or death)
- * Class II = High (Temporary or medically reversible adverse health consequences)
- * Class III = Moderate (Not likely to cause adverse health consequences)
- */
-const mapClassificationToRisk = (classification: string): 'Critical' | 'High' | 'Moderate' => {
-  if (classification.includes('Class I') && !classification.includes('Class II') && !classification.includes('Class III')) {
+const mapClassificationToRisk = (classification?: string): 'Critical' | 'High' | 'Moderate' => {
+  const value = String(classification || '');
+  if (value.includes('Class I') && !value.includes('Class II') && !value.includes('Class III')) {
     return 'Critical';
   }
-  if (classification.includes('Class II')) {
+  if (value.includes('Class II')) {
     return 'High';
   }
   return 'Moderate';
 };
 
-/**
- * Generates actionable advice based on the recall reason and classification.
- */
-const generateAction = (reason: string, classification: string): string => {
-    const risk = mapClassificationToRisk(classification);
-
-    if (risk === 'Critical') {
-        return "DO NOT CONSUME. Return to place of purchase immediately for a full refund. This product poses a serious health risk.";
-    } else if (risk === 'High') {
-        return "Discard product or return to store. Do not consume if you are pregnant, elderly, or immunocompromised.";
-    } else {
-        return "Check batch codes. Return if matching affected lot numbers.";
-    }
+const generateAction = (classification?: string): string => {
+  const risk = mapClassificationToRisk(classification);
+  if (risk === 'Critical') {
+    return 'DO NOT CONSUME. Return to place of purchase immediately for a full refund. This product poses a serious health risk.';
+  }
+  if (risk === 'High') {
+    return 'Discard product or return to store. Do not consume if you are pregnant, elderly, or immunocompromised.';
+  }
+  return 'Check batch codes. Return if matching affected lot numbers.';
 };
 
+async function fetchFromProxy(limit: number, forceRefresh: boolean): Promise<RecallFeedItem[] | null> {
+  if (typeof window === 'undefined') return null;
+  const query = forceRefresh ? `?limit=${limit}&refresh=1` : `?limit=${limit}`;
+  const response = await fetch(`/api/recalls${query}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) return null;
+  const data = await response.json();
+  if (Array.isArray(data?.recalls)) {
+    return data.recalls as RecallFeedItem[];
+  }
+  return null;
+}
+
+async function fetchDirectFromOpenFDA(limit: number): Promise<RecallFeedItem[]> {
+  const params = new URLSearchParams({
+    search: 'product_type:"Food"',
+    sort: 'report_date:desc',
+    limit: String(limit),
+  });
+  const response = await fetch(`${OPENFDA_API_URL}?${params.toString()}`);
+  if (!response.ok) {
+    throw new Error(`FDA API Error: ${response.status} ${response.statusText}`);
+  }
+  const data: FDAApiResponse = await response.json();
+  return (data.results || []).map((item, idx) => ({
+    id: String(item.recall_number || `fda-${idx}`),
+    date: formatFDADate(item.report_date),
+    product_type: String(item.product_type || 'Food'),
+    brand_names: String(item.recalling_firm || 'Various').trim(),
+    hazard: String(item.reason_for_recall || 'Safety recall issued by FDA.').trim(),
+    risk_level: mapClassificationToRisk(item.classification),
+    description: String(item.product_description || 'Check product label and lot codes.').trim(),
+    action_required: generateAction(item.classification),
+  }));
+}
+
 /**
- * Fetches the latest food recalls from the FDA.
- * Defaults to the last 6 months of data to ensure relevance.
+ * Fetches the latest FDA food recalls.
+ * Uses same-origin /api/recalls proxy first (cached & reliable in all browsers/WebViews),
+ * falling back to direct OpenFDA sorted query when no local API is present.
  */
-export const fetchRealRecalls = async (limit: number = 10): Promise<RecallFeedItem[]> => {
-  try {
-    // Calculate date 6 months ago for the query
-    const today = new Date();
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(today.getMonth() - 6);
+export const fetchRealRecalls = async (
+  limit: number = 10,
+  options?: { forceRefresh?: boolean }
+): Promise<RecallFeedItem[]> => {
+  const safeLimit = Math.max(1, Math.min(25, Math.floor(limit || 10)));
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const now = Date.now();
 
-    const formatDateForQuery = (d: Date) => d.toISOString().split('T')[0]; // YYYY-MM-DD
-    const dateQuery = `report_date:[${formatDateForQuery(sixMonthsAgo)} TO ${formatDateForQuery(today)}]`;
-
-    // Query: Food products, sorted by report_date descending
-    // We prioritize Class I and Class II recalls for safety
-    const query = `product_type:"Food" AND ${dateQuery}`;
-    const sort = `report_date:desc`;
-
-    const url = `${OPENFDA_API_URL}?search=${encodeURIComponent(query)}&sort=${sort}&limit=${limit}`;
-
-    const response = await fetch(url);
-
-    if (!response.ok) {
-        throw new Error(`FDA API Error: ${response.statusText}`);
+  if (!forceRefresh) {
+    const cached = clientCache.get(safeLimit);
+    if (cached && cached.expiresAt > now) {
+      return cached.recalls;
     }
+  }
 
-    const data: FDAApiResponse = await response.json();
+  try {
+    const proxied = await fetchFromProxy(safeLimit, forceRefresh);
+    if (proxied && proxied.length > 0) {
+      clientCache.set(safeLimit, { expiresAt: now + CLIENT_CACHE_TTL_MS, recalls: proxied });
+      return proxied;
+    }
+  } catch (proxyError) {
+    console.warn('Same-origin /api/recalls unavailable, trying direct OpenFDA fallback:', proxyError);
+  }
 
-    return data.results.map((item) => ({
-      id: item.recall_number,
-      date: formatFDADate(item.report_date),
-      product_type: 'Food', // Hardcoded as we filtered for it
-      brand_names: item.recalling_firm, // Using recalling firm as brand proxy
-      hazard: item.reason_for_recall,
-      risk_level: mapClassificationToRisk(item.classification),
-      description: item.product_description,
-      action_required: generateAction(item.reason_for_recall, item.classification)
-    }));
-
+  try {
+    const direct = await fetchDirectFromOpenFDA(safeLimit);
+    if (direct.length > 0) {
+      clientCache.set(safeLimit, { expiresAt: now + CLIENT_CACHE_TTL_MS, recalls: direct });
+    }
+    return direct;
   } catch (error) {
-    console.error("Failed to fetch real recalls:", error);
-    // Return empty array instead of throwing to prevent crashing the UI
+    console.error('Failed to fetch real recalls:', error);
     return [];
   }
 };

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>Delete Account &amp; Data — Health-In-Check</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #020617;
+      --surface: #0f172a;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.14);
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1rem 4rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid #1e293b;
+      border-radius: 1.25rem;
+      padding: 2rem;
+    }
+    h1 { margin: 0 0 0.5rem; font-size: 1.75rem; }
+    h2 { margin: 1.75rem 0 0.6rem; font-size: 1.1rem; color: var(--accent); }
+    p, li { color: #cbd5e1; }
+    ul { padding-left: 1.25rem; }
+    li { margin-bottom: 0.45rem; }
+    .warning {
+      background: var(--danger-soft);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 0.85rem;
+      padding: 1rem 1.15rem;
+      margin: 1.25rem 0;
+      color: #fecaca;
+    }
+    form {
+      margin-top: 1.25rem;
+      display: grid;
+      gap: 1rem;
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid #1e293b;
+      border-radius: 1rem;
+      padding: 1.25rem;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #e2e8f0;
+      margin-bottom: 0.35rem;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 0.75rem 0.9rem;
+      border-radius: 0.75rem;
+      border: 1px solid var(--border);
+      background: #020617;
+      color: var(--text);
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus {
+      outline: 2px solid var(--accent);
+      border-color: var(--accent);
+    }
+    button {
+      padding: 0.8rem 1.25rem;
+      border-radius: 0.8rem;
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      background: #dc2626;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status {
+      display: none;
+      padding: 0.9rem 1rem;
+      border-radius: 0.75rem;
+      font-size: 0.92rem;
+    }
+    .status.ok {
+      display: block;
+      background: var(--ok-soft);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: #a7f3d0;
+    }
+    .status.err {
+      display: block;
+      background: var(--danger-soft);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .footer-links {
+      margin-top: 1.75rem;
+      padding-top: 1rem;
+      border-top: 1px solid #1e293b;
+      display: flex;
+      gap: 1.25rem;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Delete Your Health-In-Check Account &amp; Data</h1>
+    <p>You can permanently delete your Health-In-Check account directly inside the app or by submitting the web request form below without signing in.</p>
+
+    <h2>Option 1: Instant In-App Deletion</h2>
+    <ul>
+      <li>Open <strong>Health-In-Check</strong> and sign in to your account.</li>
+      <li>Go to the <strong>Profile</strong> tab and scroll to <strong>Account &amp; Data</strong>.</li>
+      <li>Tap <strong>Delete Account Permanently</strong> and confirm. Deletion takes effect immediately.</li>
+    </ul>
+
+    <h2>What Data Is Deleted vs. Retained</h2>
+    <ul>
+      <li><strong>Permanently Deleted Immediately:</strong> Your authentication account, wellness profile (name, age, weight, dietary goals, allergies, medications), scan history, meal &amp; nutrition logs, and daily scan usage counters.</li>
+      <li><strong>Anonymized Retention:</strong> Any voluntary beta bug reports previously submitted via Beta Feedback have your user identifier removed (set to <code>NULL</code>) so they can no longer be linked to you while preserving bug-fix history.</li>
+    </ul>
+
+    <div class="warning">
+      <strong>Permanent Action:</strong> Deleting your account cannot be undone. Once processed, your profile, scan history, and meal logs cannot be recovered.
+    </div>
+
+    <h2>Option 2: Web Account Deletion Request (No Login Required)</h2>
+    <p>If you no longer have access to the app, enter the email address associated with your Health-In-Check account below.</p>
+
+    <form id="deletion-form">
+      <div>
+        <label for="email">Account Email Address</label>
+        <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" />
+      </div>
+      <div>
+        <label for="reason">Optional Reason</label>
+        <textarea id="reason" name="reason" rows="3" maxlength="500" placeholder="Optional note (e.g., finished beta testing)"></textarea>
+      </div>
+      <button id="submit-btn" type="submit">Submit Account Deletion Request</button>
+      <div id="status-box" class="status" role="status" aria-live="polite"></div>
+    </form>
+
+    <div class="footer-links">
+      <a href="/">Back to Health-In-Check</a>
+      <a href="/privacy.html">Privacy Policy</a>
+    </div>
+  </main>
+
+  <script>
+    const form = document.getElementById('deletion-form');
+    const submitBtn = document.getElementById('submit-btn');
+    const statusBox = document.getElementById('status-box');
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const email = document.getElementById('email').value.trim();
+      const reason = document.getElementById('reason').value.trim();
+
+      submitBtn.disabled = true;
+      statusBox.className = 'status';
+      statusBox.textContent = '';
+
+      try {
+        const response = await fetch('/api/account-deletion-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, reason }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.error || 'Unable to submit request right now.');
+        }
+        statusBox.className = 'status ok';
+        statusBox.textContent = data.message || 'If an account matches this email, your deletion request has been logged for processing.';
+        form.reset();
+      } catch (err) {
+        statusBox.className = 'status err';
+        statusBox.textContent = err instanceof Error ? err.message : 'Unable to submit request right now.';
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -7,6 +7,9 @@ import dotenv from 'dotenv';
 import generateHandler from '../api/generate';
 import checkoutHandler from '../api/checkout';
 import feedbackHandler from '../api/feedback';
+import accountHandler from '../api/account';
+import accountDeletionRequestHandler from '../api/account-deletion-request';
+import recallsHandler from '../api/recalls';
 
 dotenv.config({ path: '.env.local' });
 
@@ -66,6 +69,39 @@ app.post('/api/feedback', async (req, res) => {
     console.error('Local API Error (/api/feedback):', error);
     if (!res.headersSent) {
       res.status(500).json({ error: 'Internal Server Error in Local Feedback API' });
+    }
+  }
+});
+
+app.delete('/api/account', async (req, res) => {
+  try {
+    await accountHandler(req, res);
+  } catch (error) {
+    console.error('Local API Error (/api/account):', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal Server Error in Local Account API' });
+    }
+  }
+});
+
+app.post('/api/account-deletion-request', async (req, res) => {
+  try {
+    await accountDeletionRequestHandler(req, res);
+  } catch (error) {
+    console.error('Local API Error (/api/account-deletion-request):', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal Server Error in Local Account Deletion Request API' });
+    }
+  }
+});
+
+app.get('/api/recalls', async (req, res) => {
+  try {
+    await recallsHandler(req, res);
+  } catch (error) {
+    console.error('Local API Error (/api/recalls):', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal Server Error in Local Recalls API' });
     }
   }
 });

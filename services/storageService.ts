@@ -1,4 +1,4 @@
-import { HistoryEntry, AnalysisReport, UserProfile, UserTier, DailyFoodLog } from '../types';
+import { HistoryEntry, AnalysisReport, UserProfile, UserTier, DailyFoodLog, HealthGoal } from '../types';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 const STORAGE_KEY = 'fci_scan_history';
@@ -6,6 +6,29 @@ const AUTH_KEY = 'fci_auth_user';
 const FOOD_LOG_KEY = 'fci_food_log';
 const MAX_HISTORY = 20;
 const MOCK_SESSION_KEY = 'fci_mock_session';
+const USAGE_KEY_PREFIX = 'fci_usage_';
+
+const VALID_TIERS = new Set<string>([
+  UserTier.FREE,
+  UserTier.PASS,
+  UserTier.STANDARD,
+  UserTier.ULTRA
+]);
+
+const VALID_ACTIVITY_LEVELS = new Set<string>([
+  'Sedentary',
+  'Lightly Active',
+  'Moderately Active',
+  'Very Active'
+]);
+
+const VALID_GOALS = new Set<string>([
+  'General Health',
+  'Weight Loss',
+  'Muscle Gain',
+  'Endurance',
+  'Tone & Sculpt'
+]);
 
 const DEFAULT_PROFILE: UserProfile = {
   email: '',
@@ -32,6 +55,103 @@ const ADMIN_PROFILE: UserProfile = {
   activityLevel: 'Very Active',
   goal: 'Tone & Sculpt'
 };
+
+function toNullableNumber(value: unknown): number | null {
+  if (value === '' || value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function toNumericOrEmpty(value: unknown): number | '' {
+  if (value === '' || value === null || value === undefined) return '';
+  const num = Number(value);
+  return Number.isFinite(num) ? num : '';
+}
+
+export function rowToUserProfile(row: Record<string, any>): UserProfile {
+  const rawTier = String(row.tier || UserTier.FREE).toUpperCase();
+  const tier = VALID_TIERS.has(rawTier) ? (rawTier as UserTier) : UserTier.FREE;
+
+  const rawActivity = String(row.activity_level ?? row.activityLevel ?? DEFAULT_PROFILE.activityLevel);
+  const activityLevel = VALID_ACTIVITY_LEVELS.has(rawActivity)
+    ? (rawActivity as UserProfile['activityLevel'])
+    : DEFAULT_PROFILE.activityLevel;
+
+  const rawGoal = String(row.goal ?? DEFAULT_PROFILE.goal);
+  const goal = VALID_GOALS.has(rawGoal) ? (rawGoal as HealthGoal) : DEFAULT_PROFILE.goal;
+
+  const profile: UserProfile = {
+    email: String(row.email || ''),
+    username: String(row.username || 'User'),
+    tier,
+    age: toNumericOrEmpty(row.age),
+    weight: toNumericOrEmpty(row.weight),
+    height: String(row.height || ''),
+    allergies: String(row.allergies || ''),
+    medications: String(row.medications || ''),
+    activityLevel,
+    goal
+  };
+
+  const rawExpires = row.tier_expires_at ?? row.tierExpiresAt;
+  if (rawExpires !== null && rawExpires !== undefined && rawExpires !== '') {
+    const ms = typeof rawExpires === 'number' ? rawExpires : Date.parse(String(rawExpires));
+    if (Number.isFinite(ms)) {
+      profile.tierExpiresAt = ms;
+    }
+  }
+
+  const rawStripeSession = row.stripe_session_id ?? row.stripeSessionId;
+  if (typeof rawStripeSession === 'string' && rawStripeSession.trim()) {
+    profile.stripeSessionId = rawStripeSession.trim();
+  }
+
+  return profile;
+}
+
+export function userProfileToDbPatch(profile: UserProfile): Record<string, any> {
+  return {
+    username: String(profile.username || 'User').trim().slice(0, 60) || 'User',
+    age: toNullableNumber(profile.age),
+    weight: toNullableNumber(profile.weight),
+    height: String(profile.height || '').slice(0, 20),
+    allergies: String(profile.allergies || '').slice(0, 500),
+    medications: String(profile.medications || '').slice(0, 500),
+    activity_level: VALID_ACTIVITY_LEVELS.has(profile.activityLevel)
+      ? profile.activityLevel
+      : DEFAULT_PROFILE.activityLevel,
+    goal: VALID_GOALS.has(profile.goal) ? profile.goal : DEFAULT_PROFILE.goal
+  };
+}
+
+export function rowToHistoryEntry(row: Record<string, any>): HistoryEntry {
+  const parsedDate =
+    typeof row.date === 'number'
+      ? row.date
+      : row.created_at
+        ? Date.parse(String(row.created_at))
+        : Date.now();
+  return {
+    id: String(row.id ?? row.client_scan_id ?? Date.now()),
+    date: Number.isFinite(parsedDate) ? parsedDate : Date.now(),
+    report: (row.report_json ?? row.report) as AnalysisReport
+  };
+}
+
+export function rowToDailyFoodLog(row: Record<string, any>, fallbackDate: string): DailyFoodLog {
+  const payload = row && typeof row.content === 'object' && row.content !== null ? row.content : row || {};
+  const date = String(row?.log_date || payload.date || fallbackDate);
+  return {
+    date,
+    breakfast: String(payload.breakfast || ''),
+    lunch: String(payload.lunch || ''),
+    dinner: String(payload.dinner || ''),
+    snack: String(payload.snack || ''),
+    waterIntake: Number.isFinite(Number(payload.waterIntake)) ? Number(payload.waterIntake) : 0,
+    ...(payload.parsedIngredients ? { parsedIngredients: payload.parsedIngredients } : {}),
+    ...(payload.analysis ? { analysis: payload.analysis } : {})
+  };
+}
 
 function enforcePassExpiry(profile: UserProfile): { profile: UserProfile; expired: boolean } {
   if (
@@ -68,18 +188,16 @@ export const getUserProfile = async (): Promise<UserProfile> => {
           .from('profiles')
           .select('*')
           .eq('id', user.id)
-          .single();
+          .maybeSingle();
 
         if (data && !error) {
-          const checked = enforcePassExpiry(data as UserProfile);
-          if (checked.expired) {
-            await saveUserProfile(checked.profile);
-          }
+          const mapped = rowToUserProfile(data as Record<string, any>);
+          const checked = enforcePassExpiry(mapped);
           return checked.profile;
         }
       }
     } catch (e) {
-      console.warn("Cloud profile fetch failed", e);
+      console.warn('Cloud profile fetch failed', e);
     }
   }
 
@@ -99,15 +217,18 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
 
   if (!mockSession && isSupabaseConfigured) {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        await supabase
-          .from('profiles')
-          .update(profile)
-          .eq('id', user.id);
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const patch = userProfileToDbPatch(profile);
+      const { error } = await supabase
+        .from('profiles')
+        .update(patch)
+        .eq('id', user.id);
+      if (error) {
+        console.warn('Cloud profile save failed', error);
+        throw new Error(error.message || 'Unable to save profile to cloud.');
       }
-    } catch (e) {}
+    }
   }
 
   localStorage.setItem(AUTH_KEY, JSON.stringify(profile));
@@ -123,14 +244,19 @@ export const getHistory = async (): Promise<HistoryEntry[]> => {
       if (user) {
         const { data, error } = await supabase
           .from('scan_history')
-          .select('*')
+          .select('id, client_scan_id, product_name, overall_score, report_json, created_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
           .limit(MAX_HISTORY);
 
-        if (data && !error) return data as unknown as HistoryEntry[];
+        if (data && !error) {
+          return data.map((row) => rowToHistoryEntry(row as Record<string, any>));
+        }
+        if (error) console.warn('Cloud history fetch failed', error);
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Cloud history fetch failed', e);
+    }
   }
 
   const stored = localStorage.getItem(STORAGE_KEY);
@@ -138,29 +264,45 @@ export const getHistory = async (): Promise<HistoryEntry[]> => {
 };
 
 export const saveReport = async (report: AnalysisReport): Promise<void> => {
+  const now = Date.now();
   const newEntry: HistoryEntry = {
-    id: Date.now().toString(),
-    date: Date.now(),
+    id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+    date: now,
     report
   };
 
+  let savedToCloud = false;
   if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        await supabase.from('scan_history').insert({
-          user_id: user.id,
-          product_name: report.product_name,
-          report_json: report,
-          overall_score: report.overall_score
-        });
+        const { error } = await supabase.from('scan_history').upsert(
+          {
+            user_id: user.id,
+            client_scan_id: newEntry.id,
+            product_name: String(report.product_name || 'Scanned Product').slice(0, 200),
+            report_json: report,
+            overall_score: Math.max(0, Math.min(100, Math.round(Number(report.overall_score) || 0))),
+            created_at: new Date(now).toISOString()
+          },
+          { onConflict: 'user_id,client_scan_id', ignoreDuplicates: true }
+        );
+        if (error) {
+          console.warn('Cloud scan save failed', error);
+        } else {
+          savedToCloud = true;
+        }
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Cloud scan save failed', e);
+    }
   }
 
-  const current = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-  const updated = [newEntry, ...current].slice(0, MAX_HISTORY);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  if (!savedToCloud) {
+    const current = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    const updated = [newEntry, ...current].slice(0, MAX_HISTORY);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  }
 };
 
 export const getFoodLog = async (date: string): Promise<DailyFoodLog> => {
@@ -170,14 +312,18 @@ export const getFoodLog = async (date: string): Promise<DailyFoodLog> => {
       if (user) {
         const { data, error } = await supabase
           .from('food_logs')
-          .select('*')
+          .select('log_date, content')
           .eq('user_id', user.id)
           .eq('log_date', date)
-          .single();
+          .maybeSingle();
 
-        if (data && !error) return data as unknown as DailyFoodLog;
+        if (data && !error) {
+          return rowToDailyFoodLog(data as Record<string, any>, date);
+        }
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Cloud food log fetch failed', e);
+    }
   }
 
   const allLogs = JSON.parse(localStorage.getItem(FOOD_LOG_KEY) || '{}');
@@ -185,34 +331,249 @@ export const getFoodLog = async (date: string): Promise<DailyFoodLog> => {
 };
 
 export const saveFoodLog = async (log: DailyFoodLog): Promise<void> => {
+  let savedToCloud = false;
   if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        await supabase.from('food_logs').upsert({
-          user_id: user.id,
-          log_date: log.date,
-          content: log
-        });
+        const { error } = await supabase.from('food_logs').upsert(
+          {
+            user_id: user.id,
+            log_date: log.date,
+            content: log
+          },
+          { onConflict: 'user_id,log_date' }
+        );
+        if (error) {
+          console.warn('Cloud food log save failed', error);
+        } else {
+          savedToCloud = true;
+        }
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Cloud food log save failed', e);
+    }
   }
 
-  const allLogs = JSON.parse(localStorage.getItem(FOOD_LOG_KEY) || '{}');
-  allLogs[log.date] = log;
-  localStorage.setItem(FOOD_LOG_KEY, JSON.stringify(allLogs));
+  if (!savedToCloud) {
+    const allLogs = JSON.parse(localStorage.getItem(FOOD_LOG_KEY) || '{}');
+    allLogs[log.date] = log;
+    localStorage.setItem(FOOD_LOG_KEY, JSON.stringify(allLogs));
+  }
 };
 
 export const getLogsForPeriod = async (startDate: Date, endDate: Date): Promise<DailyFoodLog[]> => {
+  const startKey = startDate.toISOString().split('T')[0];
+  const endKey = endDate.toISOString().split('T')[0];
+
+  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data, error } = await supabase
+          .from('food_logs')
+          .select('log_date, content')
+          .eq('user_id', user.id)
+          .gte('log_date', startKey)
+          .lte('log_date', endKey)
+          .order('log_date', { ascending: true });
+
+        if (data && !error) {
+          return data
+            .map((row) => rowToDailyFoodLog(row as Record<string, any>, String((row as any).log_date || '')))
+            .filter((log) => Boolean(log.breakfast || log.lunch || log.dinner || log.snack));
+        }
+      }
+    } catch (e) {
+      console.warn('Cloud period food logs fetch failed', e);
+    }
+  }
+
+  const allLogs = JSON.parse(localStorage.getItem(FOOD_LOG_KEY) || '{}');
   const logs: DailyFoodLog[] = [];
   const current = new Date(startDate);
   while (current <= endDate) {
     const dateKey = current.toISOString().split('T')[0];
-    const log = await getFoodLog(dateKey);
-    if (log.breakfast || log.lunch || log.dinner || log.snack) {
+    const log = allLogs[dateKey];
+    if (log && (log.breakfast || log.lunch || log.dinner || log.snack)) {
       logs.push(log);
     }
     current.setDate(current.getDate() + 1);
   }
   return logs;
+};
+
+function isDefaultOrBlankName(name?: string): boolean {
+  const normalized = String(name || '').trim().toLowerCase();
+  return !normalized || normalized === 'guest' || normalized === 'user';
+}
+
+let inFlightGuestSync: Promise<void> | null = null;
+
+export const syncGuestDataToCloud = async (): Promise<void> => {
+  if (!isSupabaseConfigured || localStorage.getItem(MOCK_SESSION_KEY)) return;
+  if (inFlightGuestSync) return inFlightGuestSync;
+
+  inFlightGuestSync = (async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const storedProfileRaw = localStorage.getItem(AUTH_KEY);
+      if (storedProfileRaw) {
+        const localProfile = { ...DEFAULT_PROFILE, ...JSON.parse(storedProfileRaw) } as UserProfile;
+        const { data: cloudRow } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (cloudRow) {
+          const cloud = rowToUserProfile(cloudRow as Record<string, any>);
+          const merged: UserProfile = { ...cloud };
+          let changed = false;
+
+          if (isDefaultOrBlankName(cloud.username) && !isDefaultOrBlankName(localProfile.username)) {
+            merged.username = localProfile.username;
+            changed = true;
+          }
+          if (cloud.age === '' && localProfile.age !== '' && localProfile.age !== null && localProfile.age !== undefined) {
+            merged.age = localProfile.age;
+            changed = true;
+          }
+          if (cloud.weight === '' && localProfile.weight !== '' && localProfile.weight !== null && localProfile.weight !== undefined) {
+            merged.weight = localProfile.weight;
+            changed = true;
+          }
+          if (!String(cloud.height || '').trim() && String(localProfile.height || '').trim()) {
+            merged.height = String(localProfile.height);
+            changed = true;
+          }
+          if (!String(cloud.allergies || '').trim() && String(localProfile.allergies || '').trim()) {
+            merged.allergies = String(localProfile.allergies);
+            changed = true;
+          }
+          if (!String(cloud.medications || '').trim() && String(localProfile.medications || '').trim()) {
+            merged.medications = String(localProfile.medications);
+            changed = true;
+          }
+          if (
+            cloud.activityLevel === DEFAULT_PROFILE.activityLevel &&
+            localProfile.activityLevel &&
+            localProfile.activityLevel !== DEFAULT_PROFILE.activityLevel
+          ) {
+            merged.activityLevel = localProfile.activityLevel;
+            changed = true;
+          }
+          if (
+            cloud.goal === DEFAULT_PROFILE.goal &&
+            localProfile.goal &&
+            localProfile.goal !== DEFAULT_PROFILE.goal
+          ) {
+            merged.goal = localProfile.goal;
+            changed = true;
+          }
+
+          if (changed) {
+            const { error } = await supabase.from('profiles').update(userProfileToDbPatch(merged)).eq('id', user.id);
+            if (error) console.warn('Guest profile merge failed', error);
+          }
+        }
+      }
+
+      const storedHistoryRaw = localStorage.getItem(STORAGE_KEY);
+      if (storedHistoryRaw) {
+        const localHistory = JSON.parse(storedHistoryRaw) as HistoryEntry[];
+        if (Array.isArray(localHistory) && localHistory.length > 0) {
+          const rows = localHistory
+            .filter((entry) => entry && entry.report)
+            .slice(0, MAX_HISTORY)
+            .map((entry) => {
+              const ts = Number(entry.date);
+              const createdAt = Number.isFinite(ts) && ts > 0 ? new Date(ts).toISOString() : new Date().toISOString();
+              return {
+                user_id: user.id,
+                client_scan_id: String(entry.id || entry.date || Date.now()),
+                product_name: String(entry.report.product_name || 'Scanned Product').slice(0, 200),
+                overall_score: Math.max(0, Math.min(100, Math.round(Number(entry.report.overall_score) || 0))),
+                report_json: entry.report,
+                created_at: createdAt
+              };
+            });
+
+          if (rows.length > 0) {
+            const { error } = await supabase
+              .from('scan_history')
+              .upsert(rows, { onConflict: 'user_id,client_scan_id', ignoreDuplicates: true });
+            if (error) {
+              console.warn('Guest scan history sync failed', error);
+            } else {
+              localStorage.removeItem(STORAGE_KEY);
+            }
+          }
+        }
+      }
+
+      const storedLogsRaw = localStorage.getItem(FOOD_LOG_KEY);
+      if (storedLogsRaw) {
+        const localLogsMap = JSON.parse(storedLogsRaw) as Record<string, DailyFoodLog>;
+        const localDates = Object.keys(localLogsMap || {});
+        if (localDates.length > 0) {
+          const { data: existingRows, error: fetchErr } = await supabase
+            .from('food_logs')
+            .select('log_date')
+            .eq('user_id', user.id);
+
+          if (!fetchErr) {
+            const existingDates = new Set((existingRows || []).map((r: any) => String(r.log_date)));
+
+            const missingRows = localDates
+              .filter((dateKey) => !existingDates.has(dateKey))
+              .map((dateKey) => ({
+                user_id: user.id,
+                log_date: dateKey,
+                content: localLogsMap[dateKey]
+              }));
+
+            if (missingRows.length > 0) {
+              const { error } = await supabase
+                .from('food_logs')
+                .upsert(missingRows, { onConflict: 'user_id,log_date', ignoreDuplicates: true });
+              if (error) {
+                console.warn('Guest food logs sync failed', error);
+              } else {
+                localStorage.removeItem(FOOD_LOG_KEY);
+              }
+            } else {
+              localStorage.removeItem(FOOD_LOG_KEY);
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Guest-to-cloud sync encountered an error', e);
+    } finally {
+      inFlightGuestSync = null;
+    }
+  })();
+
+  return inFlightGuestSync;
+};
+
+export const clearLocalUserData = (): void => {
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(AUTH_KEY);
+  localStorage.removeItem(FOOD_LOG_KEY);
+  localStorage.removeItem(MOCK_SESSION_KEY);
+
+  const keysToDelete: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith(`${AUTH_KEY}_`) || key.startsWith(USAGE_KEY_PREFIX))) {
+      keysToDelete.push(key);
+    }
+  }
+  for (const key of keysToDelete) {
+    localStorage.removeItem(key);
+  }
 };

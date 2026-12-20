@@ -1,8 +1,14 @@
 import { UserProfile, UserTier } from '../types';
 import { getUserProfile, saveUserProfile } from './storageService';
-import { updateUserTier } from './authService';
+import { isSupabaseConfigured, supabase } from './supabaseClient';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function isWebStripeEnabled(): boolean {
+  const metaEnv = (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
+  const procEnv = (typeof process !== 'undefined' && process.env) || {};
+  return String(metaEnv.VITE_ENABLE_WEB_STRIPE || procEnv.VITE_ENABLE_WEB_STRIPE || '').toLowerCase() === 'true';
+}
 
 function getClientPaymentLink(tier: UserTier): string | undefined {
   const metaEnv = (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
@@ -19,6 +25,17 @@ function getClientPaymentLink(tier: UserTier): string | undefined {
   return undefined;
 }
 
+async function getOptionalAuthHeader(): Promise<Record<string, string>> {
+  if (!isSupabaseConfigured) return {};
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      return { Authorization: `Bearer ${session.access_token}` };
+    }
+  } catch (_) {}
+  return {};
+}
+
 export function isLocalSandboxAllowed(hostname?: string): boolean {
   const rawHost =
     hostname !== undefined
@@ -32,7 +49,7 @@ export function isLocalSandboxAllowed(hostname?: string): boolean {
   if (
     /^192\.168\./.test(host) ||
     /^10\./.test(host) ||
-    /^100\./.test(host) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
   ) {
     return true;
@@ -55,9 +72,10 @@ export async function initiateTierCheckout(
 
   if (fetchImpl) {
     try {
+      const authHeaders = await getOptionalAuthHeader();
       const res = await fetchImpl('/api/checkout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           tier,
           email: profile.email || undefined,
@@ -74,9 +92,7 @@ export async function initiateTierCheckout(
           };
         }
       }
-    } catch (_) {
-      // Fall through to client payment link or sandbox check
-    }
+    } catch (_) {}
   }
 
   const directLink = getClientPaymentLink(tier);
@@ -117,13 +133,13 @@ export async function activateVerifiedTier(
   }
 
   await saveUserProfile(updated);
-  await updateUserTier(tier);
   return updated;
 }
 
 export async function verifyCheckoutReturnFromUrl(
   search: string,
-  fetchFn?: typeof fetch
+  fetchFn?: typeof fetch,
+  opts?: { hostname?: string }
 ): Promise<{ activated: boolean; tier?: UserTier }> {
   if (!search || !search.includes('checkout=success')) {
     return { activated: false };
@@ -141,19 +157,22 @@ export async function verifyCheckoutReturnFromUrl(
   const fetchImpl = fetchFn || (typeof fetch !== 'undefined' ? fetch : undefined);
   if (sessionId && fetchImpl) {
     try {
-      const res = await fetchImpl(`/api/checkout?session_id=${encodeURIComponent(sessionId)}`);
+      const authHeaders = await getOptionalAuthHeader();
+      const res = await fetchImpl(`/api/checkout?session_id=${encodeURIComponent(sessionId)}`, {
+        headers: authHeaders
+      });
       if (res && res.ok) {
         const data = await res.json();
         if (data.verified) {
-          await activateVerifiedTier(rawTier, sessionId);
-          return { activated: true, tier: rawTier };
+          const verifiedTier = (String(data.tier || rawTier).toUpperCase() as UserTier) || rawTier;
+          await activateVerifiedTier(verifiedTier, sessionId);
+          return { activated: true, tier: verifiedTier };
         }
       }
     } catch (_) {}
   }
 
-  // If redirected back from a Stripe Payment Link (or local sandbox with ?checkout=success&tier=...)
-  if (!sessionId || isLocalSandboxAllowed()) {
+  if (isLocalSandboxAllowed(opts?.hostname)) {
     await activateVerifiedTier(rawTier, sessionId);
     return { activated: true, tier: rawTier };
   }
