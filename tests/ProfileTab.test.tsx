@@ -21,6 +21,7 @@ vi.mock('../services/storageService', () => ({
 
 vi.mock('../services/authService', () => ({
   logoutUser: vi.fn(),
+  deleteCurrentAccount: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 describe('ProfileTab Component', () => {

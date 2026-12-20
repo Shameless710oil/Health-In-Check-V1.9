@@ -15,9 +15,9 @@ import AdBanner from './components/AdBanner';
 import TelemetryConsole from './telemetry/TelemetryConsole';
 import { useTelemetry } from './telemetry/TelemetryProvider';
 import { logoutUser } from './services/authService';
-import { getUserProfile } from './services/storageService';
+import { getUserProfile, syncGuestDataToCloud } from './services/storageService';
 import { verifyCheckoutReturnFromUrl } from './services/paymentService';
-import { isSupabaseConfigured } from './services/supabaseClient';
+import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 
 const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<AppTab>(AppTab.SCANNER);
@@ -47,7 +47,11 @@ const App: React.FC = () => {
     const bootGuestOrSession = async () => {
       try {
         if (typeof window !== 'undefined' && window.location.search) {
-          await verifyCheckoutReturnFromUrl(window.location.search);
+          const checkoutRes = await verifyCheckoutReturnFromUrl(window.location.search);
+          if (checkoutRes.activated || window.location.search.includes('checkout=')) {
+            const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+            window.history.replaceState({}, document.title, cleanUrl);
+          }
         }
         const profile = await getUserProfile();
         setUserProfile(profile);
@@ -67,9 +71,25 @@ const App: React.FC = () => {
       }
     };
     bootGuestOrSession();
+
+    if (!isSupabaseConfigured) return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event) => {
+      if (event === 'SIGNED_IN') {
+        await syncGuestDataToCloud();
+        const refreshed = await getUserProfile();
+        setUserProfile(refreshed);
+      } else if (event === 'SIGNED_OUT') {
+        const guestProfile = await getUserProfile();
+        setUserProfile(guestProfile);
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   const handleAuthSuccess = async () => {
+    await syncGuestDataToCloud();
     const profile = await getUserProfile();
     setUserProfile(profile);
     setAppState(AppState.LANDING);
@@ -120,7 +140,10 @@ const App: React.FC = () => {
   if (appState === AppState.AUTH) {
     return (
       <>
-        <AuthView onAuthSuccess={handleAuthSuccess} />
+        <AuthView
+          onAuthSuccess={handleAuthSuccess}
+          onBackToGuest={() => setAppState(AppState.LANDING)}
+        />
         <TelemetryConsole />
       </>
     );

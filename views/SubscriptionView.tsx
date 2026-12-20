@@ -2,7 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { PLANS } from '../constants';
 import { UserTier, UserProfile } from '../types';
 import { getUserProfile } from '../services/storageService';
-import { initiateTierCheckout, activateVerifiedTier } from '../services/paymentService';
+import {
+  initiateTierCheckout,
+  activateVerifiedTier,
+  isLocalSandboxAllowed,
+  isWebStripeEnabled
+} from '../services/paymentService';
+import { isSupabaseConfigured } from '../services/supabaseClient';
 import { Check, Star, Crown, Zap, ChevronLeft, ShieldCheck, Sparkles, AlertCircle } from 'lucide-react';
 
 interface SubscriptionViewProps {
@@ -15,6 +21,8 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
   const [notice, setNotice] = useState<string | null>(null);
   const [sandboxPendingTier, setSandboxPendingTier] = useState<UserTier | null>(null);
 
+  const playSafeFreeBeta = !isWebStripeEnabled() && !isLocalSandboxAllowed();
+
   useEffect(() => {
     const loadProfile = async () => {
       const p = await getUserProfile();
@@ -26,7 +34,12 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
   const currentTier = profile?.tier || UserTier.FREE;
 
   const handleUpgrade = async (tier: UserTier) => {
-    if (!profile) return;
+    if (!profile || playSafeFreeBeta) return;
+    if (isSupabaseConfigured && !profile.email && !isLocalSandboxAllowed()) {
+      setNotice('Please sign in from the Profile tab before upgrading so your plan syncs to your account.');
+      return;
+    }
+
     setLoadingTier(tier);
     setNotice(null);
     setSandboxPendingTier(null);
@@ -42,7 +55,7 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
         setSandboxPendingTier(tier);
         setNotice(`Local dev environment detected. Use the Dev Sandbox button below to test ${PLANS[tier].name}.`);
       } else {
-        setNotice('Secure Stripe checkout is being connected. Please check back shortly.');
+        setNotice('Paid plans are coming soon via Google Play.');
       }
     } finally {
       setLoadingTier(null);
@@ -113,7 +126,7 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
         </div>
 
         <div className="space-y-2">
-          {!isCurrent && tier !== UserTier.FREE && (
+          {!isCurrent && tier !== UserTier.FREE && !playSafeFreeBeta && (
             <button
               onClick={() => handleUpgrade(tier)}
               disabled={loadingTier === tier}
@@ -126,8 +139,14 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
               }`}
             >
               {isUltra ? <Zap className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-              {loadingTier === tier ? 'Connecting Stripe...' : `Unlock ${plan.name}`}
+              {loadingTier === tier ? 'Connecting...' : `Unlock ${plan.name}`}
             </button>
+          )}
+
+          {!isCurrent && tier !== UserTier.FREE && playSafeFreeBeta && (
+            <div className="w-full py-3 px-3 bg-slate-800/80 border border-slate-700 text-slate-400 text-xs font-bold rounded-xl text-center">
+              Coming Soon via Google Play
+            </div>
           )}
 
           {sandboxPendingTier === tier && (
@@ -158,11 +177,15 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
 
         <div className="text-center mb-10">
           <div className="text-xs font-black uppercase tracking-[0.3em] text-emerald-400 mb-2">
-            @food.chem.intel // Watchdog Access
+            Health-In-Check // Plans
           </div>
-          <h2 className="text-3xl font-black text-white mb-2">Upgrade Your Toxicology Intelligence</h2>
+          <h2 className="text-3xl font-black text-white mb-2">
+            {playSafeFreeBeta ? 'Beta Access — Free' : 'Upgrade Your Toxicology Intelligence'}
+          </h2>
           <p className="text-slate-400">
-            Start with our one-time $9.99 30-Day Pantry Cleanout Pass or unlock unlimited ongoing audits.
+            {playSafeFreeBeta
+              ? 'You are part of our closed beta! Paid plans will launch later through Google Play.'
+              : 'Start with our one-time $9.99 30-Day Pantry Cleanout Pass or unlock unlimited ongoing audits.'}
           </p>
         </div>
 

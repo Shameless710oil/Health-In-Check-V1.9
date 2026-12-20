@@ -26,9 +26,10 @@ describe('Task 3: 4-Tier Monetization, 30-Day Pass Expiration & Payment Guard', 
     expect(blocked.allowed).toBe(false);
     expect(blocked.limit).toBe(3);
 
-    const updated = await activateVerifiedTier(UserTier.PASS, 'cs_test_123', 1000000);
+    const now = Date.now();
+    const updated = await activateVerifiedTier(UserTier.PASS, 'cs_test_123', now);
     expect(updated.tier).toBe(UserTier.PASS);
-    expect(updated.tierExpiresAt).toBe(1000000 + 30 * 24 * 60 * 60 * 1000);
+    expect(updated.tierExpiresAt).toBe(now + 30 * 24 * 60 * 60 * 1000);
 
     const afterPass = await canPerformAction('SCAN');
     expect(afterPass.allowed).toBe(true);

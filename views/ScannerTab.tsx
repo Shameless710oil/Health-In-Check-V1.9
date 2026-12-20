@@ -8,6 +8,7 @@ import { runOCRAgent, runAnalysisAgent } from '../services/geminiService';
 import { fetchRealRecalls } from '../services/recallService';
 import { getHistory, saveReport, getUserProfile } from '../services/storageService';
 import { canPerformAction, incrementUsage } from '../services/authService';
+import { getFriendlyFirstName, parseProfileItemList } from '../services/profileHelpers';
 import { FlaskConical, History, Clock, ArrowRight, Lock, Info, Siren, ChevronRight, Cloud, Sparkles, ShieldCheck } from 'lucide-react';
 
 interface ScannerTabProps {
@@ -23,12 +24,14 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
   const [showSystemInfo, setShowSystemInfo] = useState(false);
   const [topRecall, setTopRecall] = useState<RecallFeedItem | null>(null);
   const [usageAllowed, setUsageAllowed] = useState(true);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
       setLoadingHistory(true);
-      const data = await getHistory();
+      const [data, profile] = await Promise.all([getHistory(), getUserProfile()]);
       setHistory(data);
+      setUserProfile(profile);
       setLoadingHistory(false);
       await loadSafetyBulletin();
       const usage = await canPerformAction('SCAN');
@@ -68,14 +71,53 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
     }
   };
 
+  const friendlyFirstName = getFriendlyFirstName(userProfile?.username);
+  const parsedAllergies = parseProfileItemList(userProfile?.allergies);
+  const parsedMeds = parseProfileItemList(userProfile?.medications);
+  const hasProfileChecks =
+    parsedAllergies.isNone ||
+    parsedAllergies.items.length > 0 ||
+    parsedMeds.isNone ||
+    parsedMeds.items.length > 0;
+
+  const screeningLabel = (() => {
+    const parts: string[] = [];
+    if (parsedAllergies.items.length > 0) {
+      parts.push(`${parsedAllergies.items.length} ${parsedAllergies.items.length === 1 ? 'allergy' : 'allergies'}`);
+    } else if (parsedAllergies.isNone) {
+      parts.push('no allergies');
+    }
+    if (parsedMeds.items.length > 0) {
+      parts.push(`${parsedMeds.items.length} ${parsedMeds.items.length === 1 ? 'medication' : 'medications'}`);
+    } else if (parsedMeds.isNone) {
+      parts.push('no medications');
+    }
+    return parts.length > 0 ? `Screening ${parts.join(' · ')}` : null;
+  })();
+
   const renderContent = () => {
     if (showSystemInfo) return <SystemInfo onBack={() => setShowSystemInfo(false)} />;
 
     switch (appState) {
       case AppState.LANDING:
         return (
-          <div className="flex flex-col items-center justify-center pt-16 px-6 pb-24 animate-fade-in">
+          <div className="flex flex-col items-center justify-center pt-10 px-6 pb-24 animate-fade-in">
             
+            {/* PERSONALIZED WELCOME GREETING */}
+            <div className="w-full max-w-md mb-6 text-center space-y-2">
+              <p className="text-sm font-bold text-emerald-300">
+                {friendlyFirstName
+                  ? `Welcome back, ${friendlyFirstName}`
+                  : 'Welcome to Health-In-Check — add your name in Profile to personalize'}
+              </p>
+              {hasProfileChecks && screeningLabel && (
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{screeningLabel}</span>
+                </div>
+              )}
+            </div>
+
             {/* URGENT SAFETY BULLETIN */}
             {topRecall && (
               <div className="w-full max-w-md mb-10 bg-gradient-to-r from-red-600/20 to-transparent border-l-[6px] border-red-500 glass-bright rounded-r-3xl p-6 flex items-center gap-5 shadow-[0_20px_40px_rgba(239,68,68,0.2)]">
@@ -91,9 +133,9 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
               </div>
             )}
 
-            <div className="relative mb-12 animate-float">
+            <div className="relative mb-10 animate-float">
               {/* Restored Turquoise Glow */}
-              <div className="absolute inset-0 bg-emerald-500/30 blur-[100px] rounded-full scale-150"></div>
+              <div className="absolute inset-0 bg-emerald-500/25 blur-3xl rounded-full scale-125"></div>
               <div className="relative bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-500 p-10 rounded-[3rem] shadow-[0_30px_60px_rgba(20,184,166,0.3)] rotate-6 border border-white/20">
                  <FlaskConical className="w-20 h-20 text-slate-950 -rotate-6" />
                  <div className="absolute -bottom-4 -right-4 bg-white p-3 rounded-2xl shadow-xl">
@@ -102,12 +144,12 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
               </div>
             </div>
 
-            <div className="text-center mb-12">
-              <h1 className="text-4xl font-black text-white mb-4 tracking-tighter uppercase italic leading-none">
+            <div className="text-center mb-10">
+              <h1 className="text-4xl font-black text-white mb-3 tracking-tighter uppercase italic leading-none">
                 AI <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-500 drop-shadow-[0_0_20px_rgba(20,184,166,0.4)]">WATCHDOG</span>
               </h1>
-              <p className="text-slate-400 max-w-xs mx-auto leading-relaxed text-sm font-black uppercase tracking-widest opacity-70">
-                Molecular integrity & toxicology orchestration.
+              <p className="text-slate-400 max-w-xs mx-auto leading-relaxed text-xs font-semibold">
+                Scan any food label for hidden additives, allergens, and live FDA recalls.
               </p>
             </div>
 
@@ -187,7 +229,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
           <div className="flex flex-col items-center justify-center min-h-[75vh] px-10 text-center relative overflow-hidden">
             <div className="absolute inset-0 bg-mesh-system opacity-50"></div>
             <div className="relative mb-12">
-              <div className="absolute inset-0 bg-emerald-500/30 blur-[100px] animate-pulse"></div>
+              <div className="absolute inset-0 bg-emerald-500/25 blur-2xl rounded-full"></div>
               <div className="w-24 h-24 border-[6px] border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin relative z-10 shadow-[0_0_40px_rgba(16,185,129,0.4)]"></div>
             </div>
             <h2 className="text-3xl font-black text-white uppercase tracking-tighter italic">Compiling Reality</h2>

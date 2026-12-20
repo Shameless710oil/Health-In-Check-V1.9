@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>Privacy Policy — Health-In-Check</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #020617;
+      --surface: #0f172a;
+      --border: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1rem 4rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 1.25rem;
+      padding: 2rem;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.25rem;
+      margin-bottom: 1.75rem;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      border-radius: 999px;
+      padding: 0.25rem 0.7rem;
+      margin-bottom: 0.75rem;
+    }
+    h1 {
+      margin: 0 0 0.4rem;
+      font-size: 1.85rem;
+      letter-spacing: -0.02em;
+    }
+    h2 {
+      margin: 1.75rem 0 0.6rem;
+      font-size: 1.15rem;
+      color: var(--accent);
+    }
+    p, li { color: #cbd5e1; }
+    ul { padding-left: 1.25rem; }
+    li { margin-bottom: 0.45rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin: 0; }
+    .notice {
+      background: rgba(251, 191, 36, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.28);
+      border-radius: 0.85rem;
+      padding: 1rem 1.15rem;
+      margin: 1.25rem 0;
+    }
+    .notice strong { color: var(--amber); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 2rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+    }
+    .btn {
+      display: inline-block;
+      padding: 0.65rem 1.15rem;
+      border-radius: 0.75rem;
+      font-weight: 600;
+      font-size: 0.92rem;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="badge">Health-In-Check Beta</div>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Effective Date: December 20, 2026 · Applies to Health-In-Check Web &amp; Android Beta</p>
+    </header>
+
+    <div class="notice">
+      <strong>Educational Wellness &amp; Nutrition Disclaimer (Not a Medical Device):</strong>
+      Health-In-Check is an informational nutrition, ingredient, and meal-tracking companion. It is
+      <strong>not a medical device</strong> and does not provide medical advice, diagnosis, or treatment.
+      Always verify product labels and consult a qualified healthcare professional or pharmacist before
+      making medical, dietary, or medication decisions.
+    </div>
+
+    <h2>1. Information You Provide &amp; How We Use It</h2>
+    <p>When you create an account or use Health-In-Check, we process only the information needed to personalize ingredient screening and sync your nutrition logs:</p>
+    <ul>
+      <li><strong>Account Information:</strong> Email address and authentication identifiers (managed via Supabase Auth) if you register an account. You may also use Guest Mode locally without creating an account.</li>
+      <li><strong>Personal Wellness Profile:</strong> Optional display name, age, weight, dietary goals, self-reported allergies, and current medication names so the app can flag potential ingredient conflicts.</li>
+      <li><strong>Scans &amp; Nutrition Logs:</strong> Ingredient label scans, meal photos submitted for analysis, macro/calorie logs, and daily scan counts.</li>
+      <li><strong>Beta Feedback:</strong> Bug reports, category tags, and optional screen context you voluntarily submit through the Beta Feedback form.</li>
+    </ul>
+
+    <h2>2. Third-Party Service Providers</h2>
+    <p>We do not sell your personal data or share it with third-party advertisers. To operate the application, we use the following infrastructure and analysis providers:</p>
+    <ul>
+      <li><strong>Supabase:</strong> User authentication and cloud PostgreSQL database storage with strict Row-Level Security (RLS) so signed-in users can only access their own records.</li>
+      <li><strong>Google Gemini API:</strong> Processes submitted food images and ingredient text to generate structured nutrition estimates and allergen/interaction summaries.</li>
+      <li><strong>OpenFDA:</strong> Public drug label reference API queried by medication name to assist with educational drug–food awareness checks.</li>
+      <li><strong>Vercel:</strong> Hosts the web application and serverless API endpoints.</li>
+    </ul>
+
+    <h2>3. Data Security &amp; Encryption</h2>
+    <p>All data transmitted between your device, Vercel serverless APIs, Supabase, and Google Gemini API is encrypted in transit using HTTPS/TLS. Cloud database records stored in Supabase are encrypted at rest and protected by per-user Row-Level Security policies.</p>
+
+    <h2>4. Data Retention &amp; Account Deletion</h2>
+    <p>You can delete your Health-In-Check account and associated cloud data at any time:</p>
+    <ul>
+      <li><strong>In-App Deletion:</strong> Sign in, open the <strong>Profile</strong> tab, scroll to <strong>Account &amp; Data</strong>, and select <strong>Delete Account Permanently</strong>.</li>
+      <li><strong>Web Deletion Request (No Login Required):</strong> Visit our public <a href="/delete-account.html">Account &amp; Data Deletion page</a> to submit a deletion request by email.</li>
+    </ul>
+    <p>Upon account deletion, your authentication account, wellness profile, scan history, food logs, and daily usage records are permanently removed. Anonymized beta feedback entries (with your user identifier detached) may be retained solely to track resolved bugs.</p>
+
+    <h2>5. Children's Privacy</h2>
+    <p>Health-In-Check is intended for adults and is not directed to children under 13 (or the minimum digital consent age in your jurisdiction). We do not knowingly collect personal data from children.</p>
+
+    <h2>6. Contact</h2>
+    <p>For privacy questions or data deletion assistance, submit a request through our <a href="/delete-account.html">Account &amp; Data Deletion portal</a> or use the in-app Beta Feedback form.</p>
+
+    <div class="actions">
+      <a class="btn" href="/">Back to Health-In-Check</a>
+      <a class="btn btn-danger" href="/delete-account.html">Delete Account &amp; Data</a>
+    </div>
+  </main>
+</body>
+</html>

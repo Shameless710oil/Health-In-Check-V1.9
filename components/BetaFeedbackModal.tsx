@@ -38,16 +38,22 @@ const BetaFeedbackModal: React.FC<BetaFeedbackModalProps> = ({ isOpen, onClose }
     try {
       let submittedToSupabase = false;
       if (isSupabaseConfigured) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const { error } = await supabase.from('beta_feedback').insert({
-            user_id: user.id,
-            type,
-            message: trimmed,
-            rating: 5
-          });
-          if (error) throw error;
-          submittedToSupabase = true;
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            const { error } = await supabase.from('beta_feedback').insert({
+              user_id: user.id,
+              source: 'authenticated',
+              type,
+              message: trimmed,
+              rating: 5
+            });
+            if (!error) {
+              submittedToSupabase = true;
+            }
+          }
+        } catch (dbErr) {
+          console.warn('Direct Supabase feedback insert failed, falling back to /api/feedback', dbErr);
         }
       }
 
