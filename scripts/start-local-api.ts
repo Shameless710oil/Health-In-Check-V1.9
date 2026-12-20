@@ -9,6 +9,7 @@ import checkoutHandler from '../api/checkout';
 import feedbackHandler from '../api/feedback';
 import accountHandler from '../api/account';
 import accountDeletionRequestHandler from '../api/account-deletion-request';
+import recallsHandler from '../api/recalls';
 
 dotenv.config({ path: '.env.local' });
 
@@ -90,6 +91,17 @@ app.post('/api/account-deletion-request', async (req, res) => {
     console.error('Local API Error (/api/account-deletion-request):', error);
     if (!res.headersSent) {
       res.status(500).json({ error: 'Internal Server Error in Local Account Deletion Request API' });
+    }
+  }
+});
+
+app.get('/api/recalls', async (req, res) => {
+  try {
+    await recallsHandler(req, res);
+  } catch (error) {
+    console.error('Local API Error (/api/recalls):', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal Server Error in Local Recalls API' });
     }
   }
 });

@@ -125,9 +125,9 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
                   <Siren className="w-6 h-6 text-white" />
                 </div>
                 <div className="flex-1 overflow-hidden">
-                  <div className="text-[10px] text-red-400 font-black uppercase tracking-[0.3em] mb-1">Safety Breach</div>
-                  <div className="text-base font-black text-white truncate italic">{topRecall.product_type}</div>
-                  <div className="text-[10px] text-slate-500 font-black uppercase tracking-widest">{topRecall.hazard}</div>
+                  <div className="text-[10px] text-red-400 font-black uppercase tracking-[0.3em] mb-1">FDA Recall Alert</div>
+                  <div className="text-base font-black text-white truncate italic">{topRecall.brand_names || topRecall.product_type}</div>
+                  <div className="text-[10px] text-slate-400 font-bold line-clamp-2">{topRecall.hazard}</div>
                 </div>
                 <ChevronRight className="w-5 h-5 text-slate-700" />
               </div>
