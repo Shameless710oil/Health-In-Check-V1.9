@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import DOMPurify from 'dompurify';
 import { UserProfile, HealthGoal } from '../types';
@@ -72,6 +72,10 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
   const [dislikedItems, setDislikedItems] = useState<string[]>([]);
   const [noDislikes, setNoDislikes] = useState(false);
   const [dislikedDraft, setDislikedDraft] = useState('');
+  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+
+  const dirtyRef = useRef(false);
+  const latestValidProfileRef = useRef<UserProfile | null>(null);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -115,10 +119,84 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
   });
 
   const markDirty = () => {
+    dirtyRef.current = true;
+    setAutoSaveState('idle');
     setValidationError(null);
     setSaved(false);
     setSavedSummary(null);
   };
+
+  useEffect(() => {
+    if (!dirtyRef.current || !profile) {
+      latestValidProfileRef.current = null;
+      return;
+    }
+
+    const serializedAllergies = serializeProfileItemList(allergyItems, noAllergies);
+    const serializedMedications = serializeProfileItemList(medicationItems, noMedications);
+    const serializedDislikes = serializeProfileItemList(dislikedItems, noDislikes);
+    const sanitizedName = DOMPurify.sanitize(profile.username || '').trim();
+
+    const parsed = profileSchema.safeParse({
+      username: sanitizedName,
+      height: profile.height,
+      weight: profile.weight,
+      age: profile.age,
+      goal: profile.goal,
+      activityLevel: profile.activityLevel,
+      allergies: serializedAllergies,
+      medications: serializedMedications,
+      dislikedFoods: serializedDislikes
+    });
+
+    if (!parsed.success) {
+      latestValidProfileRef.current = null;
+      return;
+    }
+
+    const candidate: UserProfile = {
+      ...profile,
+      username: sanitizedName || 'Guest',
+      height: DOMPurify.sanitize(profile.height || ''),
+      allergies: DOMPurify.sanitize(serializedAllergies),
+      medications: DOMPurify.sanitize(serializedMedications),
+      dislikedFoods: DOMPurify.sanitize(serializedDislikes)
+    };
+    latestValidProfileRef.current = candidate;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled || !dirtyRef.current) return;
+      setAutoSaveState('saving');
+      try {
+        await saveUserProfile(candidate);
+        if (!cancelled) {
+          dirtyRef.current = false;
+          latestValidProfileRef.current = null;
+          setAutoSaveState('saved');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setAutoSaveState('idle');
+          console.warn('Auto-save failed', err);
+        }
+      }
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [profile, allergyItems, noAllergies, medicationItems, noMedications, dislikedItems, noDislikes]);
+
+  useEffect(() => {
+    return () => {
+      if (dirtyRef.current && latestValidProfileRef.current) {
+        dirtyRef.current = false;
+        saveUserProfile(latestValidProfileRef.current).catch(() => {});
+      }
+    };
+  }, []);
 
   const handleChange = (field: keyof UserProfile, value: any) => {
     if (!profile) return;
@@ -366,6 +444,9 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
     setSaving(true);
     try {
       await saveUserProfile(sanitizedProfile);
+      dirtyRef.current = false;
+      latestValidProfileRef.current = null;
+      setAutoSaveState('saved');
       setProfile(sanitizedProfile);
       setSaved(true);
 
@@ -448,16 +529,28 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
       />
 
       <div className="max-w-md mx-auto">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="bg-emerald-500/15 border border-emerald-500/30 p-3 rounded-full">
-            <User className="w-8 h-8 text-emerald-400" />
+        <div className="flex items-center justify-between gap-3 mb-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="bg-emerald-500/15 border border-emerald-500/30 p-3 rounded-full shrink-0">
+              <User className="w-8 h-8 text-emerald-400" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-2xl font-bold text-white truncate">
+                {friendlyFirstName ? `Hi, ${friendlyFirstName}` : 'Your Profile'}
+              </h2>
+              <p className="text-slate-400 text-xs truncate">{profile.email || 'Guest Mode (Local Vault)'}</p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-2xl font-bold text-white">
-              {friendlyFirstName ? `Hi, ${friendlyFirstName}` : 'Your Profile'}
-            </h2>
-            <p className="text-slate-400 text-xs">{profile.email || 'Guest Mode (Local Vault)'}</p>
-          </div>
+          {autoSaveState === 'saving' && (
+            <span className="shrink-0 text-[10px] font-bold text-slate-300 bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-full">
+              Saving...
+            </span>
+          )}
+          {autoSaveState === 'saved' && (
+            <span className="shrink-0 text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-full">
+              Auto-saved
+            </span>
+          )}
         </div>
 
         <div className="space-y-6">

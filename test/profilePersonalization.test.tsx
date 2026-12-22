@@ -106,4 +106,19 @@ describe('Profile Personalization & Structured Allergy/Medication UX', () => {
     const stored = JSON.parse(localStorage.getItem('fci_auth_user') || '{}');
     expect(stored.dislikedFoods).toBe('Mushrooms, Tofu');
   });
+
+  it('auto-saves Your Name immediately when navigating away without clicking Save Profile', async () => {
+    const { unmount } = render(<ProfileTab onShowSubscription={vi.fn()} onLogout={vi.fn()} />);
+
+    const nameInput = await screen.findByLabelText(/your name/i);
+    fireEvent.change(nameInput, { target: { value: 'Chad' } });
+
+    // Switch away to another tab immediately without clicking Save Profile
+    unmount();
+
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('fci_auth_user') || '{}');
+      expect(stored.username).toBe('Chad');
+    });
+  });
 });
