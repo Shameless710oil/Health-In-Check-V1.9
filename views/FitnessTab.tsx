@@ -3,15 +3,16 @@ import React, { useState, useEffect } from 'react';
 import { runFitnessAgent } from '../services/geminiService';
 import { WorkoutRecommendation, UserProfile } from '../types';
 import { getUserProfile } from '../services/storageService';
-import { canPerformAction, incrementUsage } from '../services/authService';
+import { canPerformAction, incrementUsage, AccessBlockReason } from '../services/authService';
 import { Dumbbell, Activity, Flame, Timer, Play, ChevronDown, ChevronUp, Zap, HelpCircle } from 'lucide-react';
 import { SAMPLE_QUOTES } from '../constants';
 
 interface FitnessTabProps {
   onShowSubscription: () => void;
+  onAccessBlocked?: (reason: AccessBlockReason, message?: string, email?: string | null) => void;
 }
 
-const FitnessTab: React.FC<FitnessTabProps> = ({ onShowSubscription }) => {
+const FitnessTab: React.FC<FitnessTabProps> = ({ onShowSubscription, onAccessBlocked }) => {
   const [workout, setWorkout] = useState<WorkoutRecommendation | null>(null);
   const [loading, setLoading] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -29,25 +30,36 @@ const FitnessTab: React.FC<FitnessTabProps> = ({ onShowSubscription }) => {
   }, []);
 
   const generateWorkout = async () => {
-    // Correctly await the async canPerformAction call
     const check = await canPerformAction('GENERATE');
     if (!check.allowed) {
-        // Trigger paywall in parent or show alert
-        alert("Daily generation limit reached. Please upgrade to create more workouts.");
+      if (onAccessBlocked) {
+        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
+      } else {
         onShowSubscription();
-        return;
+      }
+      return;
     }
 
     if (!profile) return;
 
     setLoading(true);
-    setExpandedIndex(null); // Reset expansions
+    setExpandedIndex(null);
     try {
       const data = await runFitnessAgent(profile);
       incrementUsage('GENERATE');
       setWorkout(data);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      if (
+        onAccessBlocked &&
+        (e?.code === 'AUTH_REQUIRED' ||
+          e?.code === 'BETA_ACCESS_REQUIRED' ||
+          e?.code === 'ACCESS_PAUSED' ||
+          e?.code === 'DAILY_LIMIT_REACHED')
+      ) {
+        onAccessBlocked(e.code, e.message);
+      } else {
+        console.error(e);
+      }
     } finally {
       setLoading(false);
     }

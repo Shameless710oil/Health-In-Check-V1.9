@@ -13,6 +13,7 @@ import {
 } from "../types";
 import { fetchRealRecalls } from "./recallService";
 import { buildDeterministicReport } from "./deterministicAnalyzer";
+import { getAccessToken } from "./authService";
 
 export const TEXT_MODEL = "gemini-3-flash-preview";
 export const PRO_MODEL = "gemini-3-flash-preview";
@@ -23,26 +24,41 @@ const logAgentAction = (step: string, data?: any) => {
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+type ClientActionType = 'SCAN' | 'SCAN_ANALYSIS' | 'GENERATE' | 'GENERATE_ANALYSIS';
+
 /**
  * Calls the secure Vercel Serverless Function to interface with Gemini, with exponential backoff.
  */
-const callAIEndpoint = async (model: string, contents: any, config?: any, maxRetries = 3) => {
+const callAIEndpoint = async (
+  model: string,
+  contents: any,
+  config?: any,
+  maxRetries = 3,
+  actionType: ClientActionType = 'GENERATE'
+) => {
   let attempt = 0;
+  const token = await getAccessToken();
 
   while (attempt < maxRetries) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 45000);
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       const response = await fetch('/api/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({
           model,
           contents,
-          config
+          config,
+          actionType
         }),
         signal: controller.signal
       });
@@ -51,12 +67,23 @@ const callAIEndpoint = async (model: string, contents: any, config?: any, maxRet
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        const err: any = new Error(errorData.error || `Request failed (${response.status})`);
+        err.status = response.status;
+        if (errorData.code) err.code = errorData.code;
 
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-          throw new Error(errorData.error || `Client Error: ${response.status}`);
+        // Never retry auth, beta gate, manual cutoff, or daily quota denials
+        if (
+          errorData.code === 'AUTH_REQUIRED' ||
+          errorData.code === 'BETA_ACCESS_REQUIRED' ||
+          errorData.code === 'ACCESS_PAUSED' ||
+          errorData.code === 'DAILY_LIMIT_REACHED' ||
+          (response.status >= 400 && response.status < 500 && response.status !== 429)
+        ) {
+          err.noRetry = true;
+          throw err;
         }
 
-        throw new Error(errorData.error || `Server Error: ${response.status}`);
+        throw err;
       }
 
       const data = await response.json();
@@ -65,7 +92,7 @@ const callAIEndpoint = async (model: string, contents: any, config?: any, maxRet
       attempt++;
       console.warn(`[API] Attempt ${attempt} failed:`, error.message);
 
-      if (attempt >= maxRetries || error.name === 'AbortError' || (error.message.startsWith('Client Error') && !error.message.includes('429'))) {
+      if (attempt >= maxRetries || error.name === 'AbortError' || error.noRetry) {
         console.error("Secure AI Endpoint Call Failed completely:", error);
         throw error;
       }
@@ -127,7 +154,8 @@ export const runOCRAgent = async (imageBase64: string, localQrData: string | nul
       ]
     },
     { responseMimeType: "application/json", responseSchema: schema, temperature: 0.1 },
-    3
+    3,
+    'SCAN'
   );
 
   const result = JSON.parse(response.text || "{}");
@@ -320,7 +348,8 @@ export const runAnalysisAgent = async (
       PRO_MODEL,
       { text: prompt },
       { responseMimeType: "application/json", responseSchema: schema, temperature: 0.2 },
-      1
+      1,
+      'SCAN_ANALYSIS'
     );
 
     const aiReport = JSON.parse(response.text || "{}");
@@ -348,7 +377,15 @@ export const runAnalysisAgent = async (
 
     logAgentAction("Toxicology Report Synthesized", { score: finalReport.overall_score });
     return finalReport;
-  } catch (error) {
+  } catch (error: any) {
+    if (
+      error?.code === 'AUTH_REQUIRED' ||
+      error?.code === 'BETA_ACCESS_REQUIRED' ||
+      error?.code === 'ACCESS_PAUSED' ||
+      error?.code === 'DAILY_LIMIT_REACHED'
+    ) {
+      throw error;
+    }
     logAgentAction("AI Endpoint Unavailable — Returning Verified Deterministic Report", error);
     return deterministicReport;
   }
@@ -581,7 +618,8 @@ export const runMealPhotoAgent = async (
       ]
     },
     { responseMimeType: "application/json", responseSchema: schema, temperature: 0.2 },
-    3
+    3,
+    'SCAN'
   );
 
   const parsed = JSON.parse(response.text || "{}");
@@ -724,7 +762,9 @@ export const runNutrientLogAgent = async (log: DailyFoodLog, profile: UserProfil
   const response = await callAIEndpoint(
     PRO_MODEL,
     { text: prompt },
-    { responseMimeType: "application/json", responseSchema: schema }
+    { responseMimeType: "application/json", responseSchema: schema },
+    3,
+    'GENERATE_ANALYSIS'
   );
   const raw = JSON.parse(response.text || "{}");
   return normalizeDayAnalysis(raw);

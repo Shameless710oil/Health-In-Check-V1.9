@@ -17,9 +17,12 @@ const isAdminDemoEmail = (email: string): boolean => {
   return normalized === 'admin@health.ai' || normalized === 'admin@test.com';
 };
 
+const hasLocalSandboxSession = (): boolean => {
+  return Boolean(localStorage.getItem(MOCK_SESSION_KEY) && isLocalSandboxAllowed());
+};
+
 export const isAuthenticated = async (): Promise<boolean> => {
-  const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
-  if (mockSession && isLocalSandboxAllowed()) return true;
+  if (hasLocalSandboxSession()) return true;
 
   if (!isSupabaseConfigured) return false;
   try {
@@ -130,6 +133,145 @@ export const deleteCurrentAccount = async (fetchFn?: typeof fetch): Promise<void
   clearLocalUserData();
 };
 
+export type AccessBlockReason =
+  | 'AUTH_REQUIRED'
+  | 'BETA_ACCESS_REQUIRED'
+  | 'ACCESS_PAUSED'
+  | 'DAILY_LIMIT_REACHED';
+
+export interface BetaAccessStatus {
+  configured: boolean;
+  allowed: boolean;
+  code: AccessBlockReason | null;
+  error: string | null;
+  email: string | null;
+  tier: UserTier;
+  accessEnabled: boolean;
+  betaGateEnabled: boolean;
+  betaApproved: boolean;
+  usage?: {
+    scansCount: number;
+    generationsCount: number;
+    scansLimit: number;
+    generationsLimit: number;
+  };
+}
+
+export const signInWithGoogle = async () => {
+  if (!isSupabaseConfigured) {
+    throw new Error('Cloud sign-in is not configured.');
+  }
+  const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo
+    }
+  });
+  if (error) throw error;
+  return data;
+};
+
+export const getAccessToken = async (): Promise<string | null> => {
+  if (!isSupabaseConfigured || hasLocalSandboxSession()) return null;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    return session?.access_token || null;
+  } catch {
+    return null;
+  }
+};
+
+export const checkBetaAccess = async (): Promise<BetaAccessStatus> => {
+  if (!isSupabaseConfigured || hasLocalSandboxSession()) {
+    return {
+      configured: false,
+      allowed: true,
+      code: null,
+      error: null,
+      email: null,
+      tier: UserTier.FREE,
+      accessEnabled: true,
+      betaGateEnabled: false,
+      betaApproved: true
+    };
+  }
+
+  const token = await getAccessToken();
+  if (!token) {
+    return {
+      configured: true,
+      allowed: false,
+      code: 'AUTH_REQUIRED',
+      error: 'Sign in with Google or email to use AI scanning and nutrition analysis.',
+      email: null,
+      tier: UserTier.FREE,
+      accessEnabled: true,
+      betaGateEnabled: true,
+      betaApproved: false
+    };
+  }
+
+  const response = await fetch('/api/beta-access', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json'
+    }
+  });
+
+  if (!response.ok) {
+    return {
+      configured: true,
+      allowed: false,
+      code: 'AUTH_REQUIRED',
+      error: 'Unable to verify account access right now. Please sign in again.',
+      email: null,
+      tier: UserTier.FREE,
+      accessEnabled: true,
+      betaGateEnabled: true,
+      betaApproved: false
+    };
+  }
+
+  const data = await response.json();
+  return {
+    configured: Boolean(data.configured),
+    allowed: Boolean(data.allowed),
+    code: (data.code as AccessBlockReason) || null,
+    error: data.error || null,
+    email: data.email || null,
+    tier: (data.tier as UserTier) || UserTier.FREE,
+    accessEnabled: data.accessEnabled !== false,
+    betaGateEnabled: Boolean(data.betaGateEnabled),
+    betaApproved: Boolean(data.betaApproved),
+    usage: data.usage
+  };
+};
+
+export const redeemBetaCode = async (code: string): Promise<{ ok: boolean }> => {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('Please sign in first before entering a beta access code.');
+  }
+
+  const response = await fetch('/api/beta-access', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ code: code.trim() })
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || 'Invalid beta access code.');
+  }
+
+  return { ok: true };
+};
+
 export const getCurrentUser = async () => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
   if (mockSession && isLocalSandboxAllowed()) return JSON.parse(mockSession);
@@ -160,7 +302,7 @@ const getTodayKey = (email: string) => {
 export const getUsageStats = async (): Promise<UsageStats> => {
   const today = getTodayDate();
 
-  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
+  if (isSupabaseConfigured && !hasLocalSandboxSession()) {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
@@ -196,7 +338,59 @@ export const getUsageStats = async (): Promise<UsageStats> => {
 
 export const canPerformAction = async (
   action: 'SCAN' | 'GENERATE'
-): Promise<{ allowed: boolean; limit: number; current: number; tier: UserTier }> => {
+): Promise<{
+  allowed: boolean;
+  limit: number;
+  current: number;
+  tier: UserTier;
+  reason?: AccessBlockReason;
+  message?: string;
+  email?: string | null;
+}> => {
+  if (isSupabaseConfigured && !hasLocalSandboxSession()) {
+    try {
+      const status = await checkBetaAccess();
+      const tier = status.tier || UserTier.FREE;
+      const usage = status.usage;
+
+      if (!status.allowed) {
+        return {
+          allowed: false,
+          limit: action === 'SCAN' ? (usage?.scansLimit ?? 3) : (usage?.generationsLimit ?? 3),
+          current: action === 'SCAN' ? (usage?.scansCount ?? 0) : (usage?.generationsCount ?? 0),
+          tier,
+          reason: status.code || 'AUTH_REQUIRED',
+          message: status.error || 'Account access required.',
+          email: status.email
+        };
+      }
+
+      if (usage) {
+        const rawLimit = action === 'SCAN' ? usage.scansLimit : usage.generationsLimit;
+        const current = action === 'SCAN' ? usage.scansCount : usage.generationsCount;
+        if (rawLimit === -1) {
+          return { allowed: true, limit: Infinity, current, tier, email: status.email };
+        }
+        const allowed = current < rawLimit;
+        return {
+          allowed,
+          limit: rawLimit,
+          current,
+          tier,
+          email: status.email,
+          ...(!allowed
+            ? {
+                reason: 'DAILY_LIMIT_REACHED' as AccessBlockReason,
+                message: `Daily limit reached (${rawLimit}/day on ${tier}). Come back tomorrow or upgrade.`
+              }
+            : {})
+        };
+      }
+    } catch (e) {
+      console.warn('Live beta access check failed, falling back to local check:', e);
+    }
+  }
+
   const profile = await getUserProfile();
   const tier = profile.tier || UserTier.FREE;
   const plan = PLANS[tier] || PLANS[UserTier.FREE];
@@ -206,51 +400,40 @@ export const canPerformAction = async (
     if (plan.scansPerDay === -1) {
       return { allowed: true, limit: Infinity, current: usage.scansCount, tier };
     }
+    const allowed = usage.scansCount < plan.scansPerDay;
     return {
-      allowed: usage.scansCount < plan.scansPerDay,
+      allowed,
       limit: plan.scansPerDay,
       current: usage.scansCount,
-      tier
+      tier,
+      ...(!allowed ? { reason: 'DAILY_LIMIT_REACHED' as AccessBlockReason } : {})
     };
   } else {
     if (plan.generationsPerDay === -1) {
       return { allowed: true, limit: Infinity, current: usage.generationsCount, tier };
     }
+    const allowed = usage.generationsCount < plan.generationsPerDay;
     return {
-      allowed: usage.generationsCount < plan.generationsPerDay,
+      allowed,
       limit: plan.generationsPerDay,
       current: usage.generationsCount,
-      tier
+      tier,
+      ...(!allowed ? { reason: 'DAILY_LIMIT_REACHED' as AccessBlockReason } : {})
     };
   }
 };
 
 export const incrementUsage = async (action: 'SCAN' | 'GENERATE') => {
+  // When Supabase is configured, api/generate.ts atomically increments Postgres daily_usage server-side.
+  // Avoid double-incrementing from the client!
+  if (isSupabaseConfigured && !hasLocalSandboxSession()) {
+    return;
+  }
+
   const today = getTodayDate();
   const profile = await getUserProfile();
   const email = profile.email || 'guest';
   const key = getTodayKey(email);
-
-  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data, error } = await supabase.rpc('increment_daily_usage', {
-          p_action: action,
-          p_usage_date: today
-        });
-        if (!error && Array.isArray(data) && data[0]) {
-          const synced: UsageStats = {
-            date: today,
-            scansCount: Number(data[0].scans_count) || 0,
-            generationsCount: Number(data[0].generations_count) || 0
-          };
-          localStorage.setItem(key, JSON.stringify(synced));
-          return;
-        }
-      }
-    } catch (_) {}
-  }
 
   const stats = await getUsageStats();
   if (action === 'SCAN') stats.scansCount++;

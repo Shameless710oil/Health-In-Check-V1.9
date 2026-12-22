@@ -44,6 +44,20 @@ vi.mock('../services/geminiService', async (importOriginal) => {
   };
 });
 
+vi.mock('../services/authService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/authService')>();
+  return {
+    ...actual,
+    canPerformAction: vi.fn().mockResolvedValue({
+      allowed: true,
+      limit: 3,
+      current: 0,
+      tier: 'FREE',
+    }),
+    incrementUsage: vi.fn().mockResolvedValue(undefined),
+  };
+});
+
 describe('Nutrient Log Fixes, Meal Photo Capture & Mobile Contrast Polish', () => {
   beforeEach(() => {
     localStorage.clear();

@@ -2,36 +2,48 @@
 import React, { useState } from 'react';
 import { runMealAgent } from '../services/geminiService';
 import { getUserProfile } from '../services/storageService';
-import { canPerformAction, incrementUsage } from '../services/authService';
+import { canPerformAction, incrementUsage, AccessBlockReason } from '../services/authService';
 import { MealRecommendation } from '../types';
 import { Utensils, ChefHat, Leaf, RefreshCw } from 'lucide-react';
 
 interface MealsTabProps {
   onShowSubscription: () => void;
+  onAccessBlocked?: (reason: AccessBlockReason, message?: string, email?: string | null) => void;
 }
 
-const MealsTab: React.FC<MealsTabProps> = ({ onShowSubscription }) => {
+const MealsTab: React.FC<MealsTabProps> = ({ onShowSubscription, onAccessBlocked }) => {
   const [meal, setMeal] = useState<MealRecommendation | null>(null);
   const [loading, setLoading] = useState(false);
   
   const getMeal = async () => {
-    // Correctly await the async canPerformAction call
     const check = await canPerformAction('GENERATE');
     if (!check.allowed) {
-        alert("Daily generation limit reached. Please upgrade.");
+      if (onAccessBlocked) {
+        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
+      } else {
         onShowSubscription();
-        return;
+      }
+      return;
     }
 
     setLoading(true);
-    // Correctly await the async getUserProfile call
     const profile = await getUserProfile();
     try {
       const data = await runMealAgent(profile);
       incrementUsage('GENERATE');
       setMeal(data);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      if (
+        onAccessBlocked &&
+        (e?.code === 'AUTH_REQUIRED' ||
+          e?.code === 'BETA_ACCESS_REQUIRED' ||
+          e?.code === 'ACCESS_PAUSED' ||
+          e?.code === 'DAILY_LIMIT_REACHED')
+      ) {
+        onAccessBlocked(e.code, e.message);
+      } else {
+        console.error(e);
+      }
     } finally {
       setLoading(false);
     }

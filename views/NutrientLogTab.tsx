@@ -32,10 +32,11 @@ import {
   runMealPhotoAgent,
   normalizeDayAnalysis
 } from '../services/geminiService';
-import { canPerformAction, incrementUsage } from '../services/authService';
+import { canPerformAction, incrementUsage, AccessBlockReason } from '../services/authService';
 
 interface NutrientLogTabProps {
   onShowSubscription: () => void;
+  onAccessBlocked?: (reason: AccessBlockReason, message?: string, email?: string | null) => void;
 }
 
 type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -100,7 +101,7 @@ async function compressMealImageToBase64(file: File): Promise<string> {
   }
 }
 
-const NutrientLogTab: React.FC<NutrientLogTabProps> = ({ onShowSubscription }) => {
+const NutrientLogTab: React.FC<NutrientLogTabProps> = ({ onShowSubscription, onAccessBlocked }) => {
   // View Mode: 'LOG' or 'INSIGHTS'
   const [viewMode, setViewMode] = useState<'LOG' | 'INSIGHTS'>('LOG');
 
@@ -208,12 +209,16 @@ const NutrientLogTab: React.FC<NutrientLogTabProps> = ({ onShowSubscription }) =
 
     const check = await canPerformAction('SCAN');
     if (!check.allowed) {
-      setStatusNotice({
-        meal,
-        kind: 'err',
-        text: 'Daily scan limit reached. Open Plans to view options.'
-      });
-      onShowSubscription();
+      if (onAccessBlocked) {
+        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
+      } else {
+        setStatusNotice({
+          meal,
+          kind: 'err',
+          text: check.message || 'Daily scan limit reached. Open Plans to view options.'
+        });
+        onShowSubscription();
+      }
       return;
     }
 
@@ -238,6 +243,16 @@ const NutrientLogTab: React.FC<NutrientLogTabProps> = ({ onShowSubscription }) =
         text: 'Meal photo identified and added — feel free to tweak portions before analyzing.'
       });
     } catch (err: any) {
+      if (
+        onAccessBlocked &&
+        (err?.code === 'AUTH_REQUIRED' ||
+          err?.code === 'BETA_ACCESS_REQUIRED' ||
+          err?.code === 'ACCESS_PAUSED' ||
+          err?.code === 'DAILY_LIMIT_REACHED')
+      ) {
+        onAccessBlocked(err.code, err.message);
+        return;
+      }
       console.error('Meal photo analysis failed:', err);
       setStatusNotice({
         meal,
@@ -290,8 +305,12 @@ const NutrientLogTab: React.FC<NutrientLogTabProps> = ({ onShowSubscription }) =
     }
     const check = await canPerformAction('GENERATE');
     if (!check.allowed) {
-      setStatusNotice({ kind: 'err', text: 'Daily analysis limit reached.' });
-      onShowSubscription();
+      if (onAccessBlocked) {
+        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
+      } else {
+        setStatusNotice({ kind: 'err', text: check.message || 'Daily analysis limit reached.' });
+        onShowSubscription();
+      }
       return;
     }
 
@@ -308,9 +327,19 @@ const NutrientLogTab: React.FC<NutrientLogTabProps> = ({ onShowSubscription }) =
       setLog(finalLog);
       saveFoodLog(finalLog);
       incrementUsage('GENERATE');
-    } catch (e) {
-      console.error(e);
-      setStatusNotice({ kind: 'err', text: 'Analysis failed. Please check your connection and try again.' });
+    } catch (e: any) {
+      if (
+        onAccessBlocked &&
+        (e?.code === 'AUTH_REQUIRED' ||
+          e?.code === 'BETA_ACCESS_REQUIRED' ||
+          e?.code === 'ACCESS_PAUSED' ||
+          e?.code === 'DAILY_LIMIT_REACHED')
+      ) {
+        onAccessBlocked(e.code, e.message);
+      } else {
+        console.error(e);
+        setStatusNotice({ kind: 'err', text: 'Analysis failed. Please check your connection and try again.' });
+      }
     } finally {
       setIsAnalyzing(false);
       setAnalysisStep(null);
@@ -320,7 +349,11 @@ const NutrientLogTab: React.FC<NutrientLogTabProps> = ({ onShowSubscription }) =
   const generatePeriodReport = async () => {
     const check = await canPerformAction('GENERATE');
     if (!check.allowed) {
-      onShowSubscription();
+      if (onAccessBlocked) {
+        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
+      } else {
+        onShowSubscription();
+      }
       return;
     }
 

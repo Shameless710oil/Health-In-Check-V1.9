@@ -16,7 +16,14 @@ describe('Task 3: 4-Tier Monetization, 30-Day Pass Expiration & Payment Guard', 
     vi.restoreAllMocks();
   });
 
-  it('enforces 3 scans/day in Guest FREE mode and unlocks 50 scans/day when 30-Day PASS is activated', async () => {
+  it('blocks unauthenticated guests with AUTH_REQUIRED when Supabase is configured (prevents localStorage scan resets)', async () => {
+    const check = await canPerformAction('SCAN');
+    expect(check.allowed).toBe(false);
+    expect(check.reason).toBe('AUTH_REQUIRED');
+  });
+
+  it('enforces 3 scans/day in local sandbox FREE mode and unlocks 50 scans/day when 30-Day PASS is activated', async () => {
+    localStorage.setItem('fci_mock_session', JSON.stringify({ id: 'sandbox-1', email: 'sandbox@localhost' }));
     for (let i = 0; i < 3; i++) {
       const check = await canPerformAction('SCAN');
       expect(check.allowed).toBe(true);
@@ -36,7 +43,8 @@ describe('Task 3: 4-Tier Monetization, 30-Day Pass Expiration & Payment Guard', 
     expect(afterPass.limit).toBe(50);
   });
 
-  it('allows 3 generations/day in Guest FREE mode before blocking on the 4th', async () => {
+  it('allows 3 generations/day in local sandbox FREE mode before blocking on the 4th', async () => {
+    localStorage.setItem('fci_mock_session', JSON.stringify({ id: 'sandbox-1', email: 'sandbox@localhost' }));
     expect(PLANS[UserTier.FREE].generationsPerDay).toBe(3);
     expect(PLANS[UserTier.FREE].features).toContain('3 Meal/Workout Ideas per day');
 

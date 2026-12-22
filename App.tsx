@@ -11,10 +11,11 @@ import AuthView from './views/AuthView';
 import SubscriptionView from './views/SubscriptionView';
 import LegalModal from './components/LegalModal';
 import BetaWelcomeModal from './components/BetaWelcomeModal';
+import AccessGateModal from './components/AccessGateModal';
 import AdBanner from './components/AdBanner';
 import TelemetryConsole from './telemetry/TelemetryConsole';
 import { useTelemetry } from './telemetry/TelemetryProvider';
-import { logoutUser } from './services/authService';
+import { logoutUser, AccessBlockReason } from './services/authService';
 import { getUserProfile, syncGuestDataToCloud } from './services/storageService';
 import { verifyCheckoutReturnFromUrl } from './services/paymentService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
@@ -25,6 +26,11 @@ const App: React.FC = () => {
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [showBetaWelcome, setShowBetaWelcome] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [accessGate, setAccessGate] = useState<{
+    reason: AccessBlockReason;
+    message?: string | null;
+    email?: string | null;
+  } | null>(null);
   const { setIsConsoleOpen, log } = useTelemetry();
 
   const tapCount = useRef(0);
@@ -78,6 +84,7 @@ const App: React.FC = () => {
         await syncGuestDataToCloud();
         const refreshed = await getUserProfile();
         setUserProfile(refreshed);
+        setAccessGate(null);
       } else if (event === 'SIGNED_OUT') {
         const guestProfile = await getUserProfile();
         setUserProfile(guestProfile);
@@ -92,6 +99,7 @@ const App: React.FC = () => {
     await syncGuestDataToCloud();
     const profile = await getUserProfile();
     setUserProfile(profile);
+    setAccessGate(null);
     setAppState(AppState.LANDING);
     log('INFO', 'Authentication successful');
   };
@@ -125,6 +133,10 @@ const App: React.FC = () => {
     setAppState(AppState.LANDING);
   };
 
+  const handleAccessBlocked = (reason: AccessBlockReason, message?: string, email?: string | null) => {
+    setAccessGate({ reason, message, email: email ?? userProfile?.email ?? null });
+  };
+
   if (appState === AppState.PROCESSING && !userProfile) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center relative overflow-hidden">
@@ -152,13 +164,33 @@ const App: React.FC = () => {
   const renderTab = () => {
     switch (currentTab) {
       case AppTab.SCANNER:
-        return <ScannerTab onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)} />;
+        return (
+          <ScannerTab
+            onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)}
+            onAccessBlocked={handleAccessBlocked}
+          />
+        );
       case AppTab.LOG:
-        return <NutrientLogTab onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)} />;
+        return (
+          <NutrientLogTab
+            onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)}
+            onAccessBlocked={handleAccessBlocked}
+          />
+        );
       case AppTab.FITNESS:
-        return <FitnessTab onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)} />;
+        return (
+          <FitnessTab
+            onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)}
+            onAccessBlocked={handleAccessBlocked}
+          />
+        );
       case AppTab.MEALS:
-        return <MealsTab onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)} />;
+        return (
+          <MealsTab
+            onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)}
+            onAccessBlocked={handleAccessBlocked}
+          />
+        );
       case AppTab.PROFILE:
         return (
           <ProfileTab
@@ -170,7 +202,12 @@ const App: React.FC = () => {
       case AppTab.RECALLS:
         return <RecallsTab />;
       default:
-        return <ScannerTab onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)} />;
+        return (
+          <ScannerTab
+            onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)}
+            onAccessBlocked={handleAccessBlocked}
+          />
+        );
     }
   };
 
@@ -178,6 +215,16 @@ const App: React.FC = () => {
     <div className="min-h-screen font-sans text-slate-200 selection:bg-emerald-500 selection:text-slate-950">
       <LegalModal isOpen={showLegalModal} onAccept={handleAcceptLegal} />
       <BetaWelcomeModal isOpen={showBetaWelcome && !showLegalModal} onClose={handleCloseBetaWelcome} />
+      <AccessGateModal
+        isOpen={Boolean(accessGate)}
+        reason={accessGate?.reason || null}
+        message={accessGate?.message}
+        userEmail={accessGate?.email}
+        onClose={() => setAccessGate(null)}
+        onOpenAuth={() => setAppState(AppState.AUTH)}
+        onOpenPlans={() => setAppState(AppState.SUBSCRIPTION)}
+        onUnlocked={() => setAccessGate(null)}
+      />
       <TelemetryConsole />
 
       {appState === AppState.SUBSCRIPTION && (

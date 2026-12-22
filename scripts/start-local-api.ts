@@ -10,6 +10,7 @@ import feedbackHandler from '../api/feedback';
 import accountHandler from '../api/account';
 import accountDeletionRequestHandler from '../api/account-deletion-request';
 import recallsHandler from '../api/recalls';
+import betaAccessHandler from '../api/beta-access';
 
 dotenv.config({ path: '.env.local' });
 
@@ -102,6 +103,17 @@ app.get('/api/recalls', async (req, res) => {
     console.error('Local API Error (/api/recalls):', error);
     if (!res.headersSent) {
       res.status(500).json({ error: 'Internal Server Error in Local Recalls API' });
+    }
+  }
+});
+
+app.all('/api/beta-access', async (req, res) => {
+  try {
+    await betaAccessHandler(req, res);
+  } catch (error) {
+    console.error('Local API Error (/api/beta-access):', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal Server Error in Local Beta Access API' });
     }
   }
 });

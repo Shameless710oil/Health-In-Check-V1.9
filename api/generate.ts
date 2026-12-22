@@ -1,4 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
+import { getSupabaseAdmin } from "./_supabaseAdmin";
+import { enforceAndConsumeAiQuota, extractBearerToken, type AiActionType } from "./_accessGate";
 
 const rateLimitCache = new Map<string, { count: number; startTime: number }>();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
@@ -67,7 +69,28 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const { model, contents, config } = req.body || {};
+    const { model, contents, config, actionType } = req.body || {};
+
+    // Enforce server-side auth, manual cutoff switch, beta gate, and Postgres daily quota when Supabase is configured
+    const supabaseAdmin = getSupabaseAdmin();
+    if (supabaseAdmin) {
+      const validAction: AiActionType =
+        actionType === 'SCAN' ||
+        actionType === 'SCAN_ANALYSIS' ||
+        actionType === 'GENERATE' ||
+        actionType === 'GENERATE_ANALYSIS'
+          ? actionType
+          : 'GENERATE';
+      const token = extractBearerToken(req);
+      const access = await enforceAndConsumeAiQuota(supabaseAdmin, token, validAction);
+      if (!access.ok) {
+        return res.status(access.status).json({
+          error: access.error || 'Access denied.',
+          code: access.code
+        });
+      }
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
 
     if (!apiKey) {

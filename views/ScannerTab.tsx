@@ -7,15 +7,16 @@ import SystemInfo from '../components/SystemInfo';
 import { runOCRAgent, runAnalysisAgent } from '../services/geminiService';
 import { fetchRealRecalls } from '../services/recallService';
 import { getHistory, saveReport, getUserProfile } from '../services/storageService';
-import { canPerformAction, incrementUsage } from '../services/authService';
+import { canPerformAction, incrementUsage, AccessBlockReason } from '../services/authService';
 import { getFriendlyFirstName, parseProfileItemList } from '../services/profileHelpers';
 import { FlaskConical, History, Clock, ArrowRight, Lock, Info, Siren, ChevronRight, Cloud, Sparkles, ShieldCheck } from 'lucide-react';
 
 interface ScannerTabProps {
   onShowSubscription: () => void;
+  onAccessBlocked?: (reason: AccessBlockReason, message?: string, email?: string | null) => void;
 }
 
-const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
+const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlocked }) => {
   const [appState, setAppState] = useState<AppState>(AppState.LANDING);
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +24,6 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [showSystemInfo, setShowSystemInfo] = useState(false);
   const [topRecall, setTopRecall] = useState<RecallFeedItem | null>(null);
-  const [usageAllowed, setUsageAllowed] = useState(true);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
   useEffect(() => {
@@ -34,8 +34,6 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
       setUserProfile(profile);
       setLoadingHistory(false);
       await loadSafetyBulletin();
-      const usage = await canPerformAction('SCAN');
-      setUsageAllowed(usage.allowed);
     };
     loadData();
   }, [appState]);
@@ -47,11 +45,29 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
     }
   };
 
+  const handleInitiateScanClick = async () => {
+    setError(null);
+    const check = await canPerformAction('SCAN');
+    if (!check.allowed) {
+      if (onAccessBlocked) {
+        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
+      } else {
+        onShowSubscription();
+      }
+      return;
+    }
+    setAppState(AppState.SCANNING);
+  };
+
   const handleScanStart = async () => {
     const check = await canPerformAction('SCAN');
     if (!check.allowed) {
-      setError(`Daily limit reached. Upgrade for more scans.`);
-      return; 
+      if (onAccessBlocked) {
+        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
+      } else {
+        setError(check.message || 'Daily limit reached. Upgrade for more scans.');
+      }
+      return;
     }
     setAppState(AppState.PROCESSING);
   };
@@ -66,6 +82,17 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
       setReport(analysisReport);
       setAppState(AppState.REPORT);
     } catch (err: any) {
+      if (
+        onAccessBlocked &&
+        (err?.code === 'AUTH_REQUIRED' ||
+          err?.code === 'BETA_ACCESS_REQUIRED' ||
+          err?.code === 'ACCESS_PAUSED' ||
+          err?.code === 'DAILY_LIMIT_REACHED')
+      ) {
+        onAccessBlocked(err.code, err.message);
+        setAppState(AppState.LANDING);
+        return;
+      }
       setError(err.message || "Analysis failed.");
       setAppState(AppState.SCANNING);
     }
@@ -154,22 +181,16 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription }) => {
             </div>
 
             <div className="flex flex-col w-full max-w-xs gap-5 mb-16">
-              {usageAllowed ? (
-                 <button 
-                  onClick={() => setAppState(AppState.SCANNING)}
-                  className="group relative w-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 text-slate-950 font-black py-6 rounded-[1.5rem] shadow-[0_25px_50px_rgba(20,184,166,0.4)] transition-all hover:scale-[1.05] active:scale-[0.95] overflow-hidden border border-white/20"
-                >
-                  <div className="absolute inset-0 bg-white/30 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700 skew-x-12"></div>
-                  <span className="relative flex items-center justify-center gap-3 text-lg italic">
-                    <Sparkles className="w-6 h-6" /> INITIATE SCAN
-                  </span>
-                </button>
-              ) : (
-                <button onClick={onShowSubscription} className="w-full glass-bright border-white/10 py-6 rounded-[1.5rem] flex items-center justify-center gap-4 text-slate-500 font-black text-sm tracking-[0.2em] uppercase">
-                  <Lock className="w-5 h-5" /> LIMIT EXCEEDED
-                </button>
-              )}
-              <button onClick={() => setShowSystemInfo(true)} className="w-full text-[11px] font-black tracking-[0.5em] text-slate-500 hover:text-emerald-400 transition-colors uppercase italic">
+              <button
+                onClick={handleInitiateScanClick}
+                className="group relative w-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 text-slate-950 font-black py-6 rounded-[1.5rem] shadow-[0_25px_50px_rgba(20,184,166,0.4)] transition-all hover:scale-[1.05] active:scale-[0.95] overflow-hidden border border-white/20"
+              >
+                <div className="absolute inset-0 bg-white/30 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700 skew-x-12"></div>
+                <span className="relative flex items-center justify-center gap-3 text-lg italic">
+                  <Sparkles className="w-6 h-6" /> INITIATE SCAN
+                </span>
+              </button>
+              <button onClick={() => setShowSystemInfo(true)} className="w-full text-[11px] font-black tracking-[0.5em] text-slate-400 hover:text-emerald-400 transition-colors uppercase italic">
                 Engine Blueprints
               </button>
             </div>
