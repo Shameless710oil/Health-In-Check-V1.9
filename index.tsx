@@ -5,11 +5,16 @@ import App from './App';
 import { TelemetryProvider } from './telemetry/TelemetryProvider';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((err) => {
+  const registerSw = () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
       console.warn('ServiceWorker registration skipped:', err);
     });
-  });
+  };
+  if (document.readyState === 'complete') {
+    registerSw();
+  } else {
+    window.addEventListener('load', registerSw, { once: true });
+  }
 }
 
 const rootElement = document.getElementById('root');
