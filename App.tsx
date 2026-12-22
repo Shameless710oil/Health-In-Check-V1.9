@@ -184,31 +184,35 @@ const App: React.FC = () => {
         <SubscriptionView onClose={handleSubscriptionClose} />
       )}
 
-      <header className="p-4 glass sticky top-0 z-40 border-b border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3 cursor-pointer select-none group" onClick={handleHeaderTap}>
-            <div className="w-10 h-10 bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-500 rounded-xl flex items-center justify-center shadow-[0_0_20px_rgba(16,185,129,0.4)] group-hover:scale-110 transition-all">
-              <span className="font-black text-slate-950 text-2xl italic tracking-tighter">H</span>
+      <header className="px-3 py-3 sm:p-4 glass sticky top-0 z-40 border-b border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
+        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 cursor-pointer select-none group min-w-0" onClick={handleHeaderTap}>
+            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-500 rounded-xl flex items-center justify-center shadow-[0_0_20px_rgba(16,185,129,0.4)] group-hover:scale-110 transition-all">
+              <span className="font-black text-slate-950 text-xl sm:text-2xl italic tracking-tighter">H</span>
             </div>
-            <div className="flex flex-col justify-center">
-              <div className="flex items-baseline gap-2">
-                <span className="font-black tracking-tighter text-white leading-none text-xl uppercase italic">Health-In-Check</span>
-                <span className="text-[9px] font-black text-emerald-400 uppercase tracking-widest opacity-80 border border-emerald-500/30 px-1 rounded">@food.chem.intel</span>
-              </div>
+            <div className="flex flex-col justify-center min-w-0">
+              <span className="font-black tracking-tighter text-white leading-none text-base sm:text-xl uppercase italic whitespace-nowrap">
+                Health-In-Check
+              </span>
+              <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider mt-0.5 whitespace-nowrap">
+                @food.chem.intel
+              </span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {!isSupabaseConfigured && (
-              <span className="text-[9px] font-black text-teal-300 border border-teal-400/30 px-2 py-1 rounded-full bg-teal-400/10">
+              <span className="text-[10px] font-bold text-teal-200 border border-teal-400/35 px-2 py-1 rounded-full bg-teal-400/10 whitespace-nowrap">
                 LOCAL VAULT
               </span>
             )}
             {userProfile?.tier && userProfile.tier !== 'FREE' && (
-              <span className="text-[9px] font-black uppercase tracking-[0.25em] bg-gradient-to-r from-teal-500 to-emerald-500 text-white px-3 py-1.5 rounded-full shadow-[0_0_15px_rgba(20,184,166,0.4)] border border-white/20">
+              <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white px-2.5 py-1 rounded-full border border-white/20 whitespace-nowrap">
                 {userProfile.tier}
               </span>
             )}
-            <div className="text-[9px] font-black tracking-widest text-slate-400 bg-white/5 px-2 py-1 rounded-full border border-white/10">V2.0</div>
+            <div className="text-[10px] font-bold tracking-wider text-slate-300 bg-white/5 px-2 py-1 rounded-full border border-white/15 whitespace-nowrap">
+              V2.0
+            </div>
           </div>
         </div>
       </header>

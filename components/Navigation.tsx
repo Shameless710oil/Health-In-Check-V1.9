@@ -16,7 +16,7 @@ const Navigation: React.FC<NavigationProps> = ({ currentTab, onTabChange }) => {
         <button
           onClick={() => onTabChange(AppTab.SCANNER)}
           className={`flex flex-col items-center justify-center w-full h-full transition-colors ${
-            currentTab === AppTab.SCANNER ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+            currentTab === AppTab.SCANNER ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <ScanLine className="w-5 h-5 mb-1" />
@@ -26,7 +26,7 @@ const Navigation: React.FC<NavigationProps> = ({ currentTab, onTabChange }) => {
         <button
           onClick={() => onTabChange(AppTab.RECALLS)}
           className={`flex flex-col items-center justify-center w-full h-full transition-colors ${
-            currentTab === AppTab.RECALLS ? 'text-red-400' : 'text-slate-500 hover:text-slate-300'
+            currentTab === AppTab.RECALLS ? 'text-red-400' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <Siren className="w-5 h-5 mb-1" />
@@ -36,7 +36,7 @@ const Navigation: React.FC<NavigationProps> = ({ currentTab, onTabChange }) => {
         <button
           onClick={() => onTabChange(AppTab.LOG)}
           className={`flex flex-col items-center justify-center w-full h-full transition-colors ${
-            currentTab === AppTab.LOG ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'
+            currentTab === AppTab.LOG ? 'text-indigo-400' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <BookOpen className="w-5 h-5 mb-1" />
@@ -46,7 +46,7 @@ const Navigation: React.FC<NavigationProps> = ({ currentTab, onTabChange }) => {
         <button
           onClick={() => onTabChange(AppTab.FITNESS)}
           className={`flex flex-col items-center justify-center w-full h-full transition-colors ${
-            currentTab === AppTab.FITNESS ? 'text-purple-400' : 'text-slate-500 hover:text-slate-300'
+            currentTab === AppTab.FITNESS ? 'text-purple-400' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <Dumbbell className="w-5 h-5 mb-1" />
@@ -56,7 +56,7 @@ const Navigation: React.FC<NavigationProps> = ({ currentTab, onTabChange }) => {
         <button
           onClick={() => onTabChange(AppTab.MEALS)}
           className={`flex flex-col items-center justify-center w-full h-full transition-colors ${
-            currentTab === AppTab.MEALS ? 'text-blue-400' : 'text-slate-500 hover:text-slate-300'
+            currentTab === AppTab.MEALS ? 'text-blue-400' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <Utensils className="w-5 h-5 mb-1" />
@@ -66,7 +66,7 @@ const Navigation: React.FC<NavigationProps> = ({ currentTab, onTabChange }) => {
         <button
           onClick={() => onTabChange(AppTab.PROFILE)}
           className={`flex flex-col items-center justify-center w-full h-full transition-colors ${
-            currentTab === AppTab.PROFILE ? 'text-orange-400' : 'text-slate-500 hover:text-slate-300'
+            currentTab === AppTab.PROFILE ? 'text-orange-400' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <User className="w-5 h-5 mb-1" />

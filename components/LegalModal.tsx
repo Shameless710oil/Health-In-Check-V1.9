@@ -58,7 +58,7 @@ const LegalModal: React.FC<LegalModalProps> = ({ onAccept, isOpen, isViewOnly = 
                 </p>
                 <button
                     onClick={onAccept}
-                    className="w-full py-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-900/20 flex items-center justify-center gap-2 transition-all"
+                    className="w-full py-4 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl shadow-lg shadow-emerald-900/20 flex items-center justify-center gap-2 transition-all"
                 >
                     <CheckCircle2 className="w-5 h-5" />
                     I Agree & Accept Terms

@@ -385,7 +385,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               </div>
               <button
                 onClick={onShowSubscription}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors"
+                className="bg-emerald-700 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors"
               >
                 Manage / Upgrade
               </button>
@@ -718,7 +718,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               disabled={saving}
               className={`w-full py-4 rounded-xl font-bold shadow-lg flex items-center justify-center gap-2 transition-all ${
                 saved
-                  ? 'bg-emerald-600 text-white'
+                  ? 'bg-emerald-700 text-white'
                   : 'bg-orange-600 hover:bg-orange-500 text-white disabled:opacity-50'
               }`}
             >
