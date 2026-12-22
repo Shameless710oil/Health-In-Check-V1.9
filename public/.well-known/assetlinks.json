@@ -1,13 +1,11 @@
 [
   {
-    "relation": [
-      "delegate_permission/common.handle_all_urls"
-    ],
+    "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.healthincheck.app",
+      "package_name": "app.healthincheck.twa",
       "sha256_cert_fingerprints": [
-        "REPLACE_WITH_GOOGLE_PLAY_APP_SIGNING_SHA256_FINGERPRINT"
+        "03:0B:09:05:C2:84:45:A6:52:F8:D5:8A:F1:08:36:F0:5E:02:F7:5E:47:47:FE:F6:EA:42:EA:12:74:39:9E:2C"
       ]
     }
   }
