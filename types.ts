@@ -134,6 +134,7 @@ export interface UserProfile {
   height: string; 
   allergies: string; 
   medications: string;
+  dislikedFoods?: string;
   activityLevel: 'Sedentary' | 'Lightly Active' | 'Moderately Active' | 'Very Active';
   goal: HealthGoal;
 }

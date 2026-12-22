@@ -9,6 +9,17 @@ export const COMMON_ALLERGENS = [
   'Sesame'
 ] as const;
 
+export const COMMON_DISLIKED_FOODS = [
+  'Mushrooms',
+  'Cilantro',
+  'Olives',
+  'Seafood',
+  'Broccoli',
+  'Onions',
+  'Tomatoes',
+  'Spicy Foods'
+] as const;
+
 export interface ParsedProfileItemList {
   isNone: boolean;
   items: string[];

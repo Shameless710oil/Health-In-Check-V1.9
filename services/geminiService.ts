@@ -251,13 +251,14 @@ export const runAnalysisAgent = async (
     - User Profile Goals: ${userProfile?.goal || "General Health"}
     - User Allergies: ${userProfile?.allergies || "None"}
     - User Medications: ${userProfile?.medications || "None"}
+    - User Disliked Foods (NEVER suggest in substitutions): ${userProfile?.dislikedFoods || "None"}
     - Verified @food.chem.intel Database Matches: ${JSON.stringify(deterministicReport.hazards)}
     - Verified Live OpenFDA Recall Matches: ${JSON.stringify(deterministicReport.recalls)}
 
     Rules:
     1. Use the Verified @food.chem.intel Database Matches as ground truth for hazards and regulatory status.
     2. Never fabricate or simulate FDA recalls — only report verified recalls from the provided OpenFDA list.
-    3. Identify any additional hazardous additives, allergy warnings, drug-food interactions, nutrient blockers, and clean-label brand substitutions.
+    3. Identify any additional hazardous additives, allergy warnings, drug-food interactions, nutrient blockers, and clean-label brand substitutions (strictly excluding user allergies and disliked foods).
     4. ONLY report ingredients and hazards strictly present in the provided ingredients list. NEVER invent unprinted ingredients.
   `;
 
@@ -355,12 +356,47 @@ export const runAnalysisAgent = async (
 
 export const runMealAgent = async (profile: UserProfile): Promise<MealRecommendation> => {
   logAgentAction("Generating Nutritional Recommendation");
+  const schema: Schema = {
+    type: Type.OBJECT,
+    properties: {
+      name: { type: Type.STRING },
+      description: { type: Type.STRING },
+      ingredients: { type: Type.ARRAY, items: { type: Type.STRING } },
+      calories_approx: { type: Type.INTEGER },
+      benefits: { type: Type.STRING }
+    },
+    required: ["name", "description", "ingredients", "calories_approx", "benefits"]
+  };
+
+  const prompt = `
+    Suggest a clean-label, whole-food healthy meal for a Health-In-Check user.
+    - User Goal: ${profile.goal || 'General Health'}
+    - Activity Level: ${profile.activityLevel || 'Moderately Active'}
+    - Allergies to STRICTLY EXCLUDE: ${profile.allergies || 'None'}
+    - Disliked Foods to STRICTLY EXCLUDE (never include these or close derivatives): ${profile.dislikedFoods || 'None'}
+    - Medications to keep in mind for food interactions: ${profile.medications || 'None'}
+
+    Return JSON with:
+    - name: appetizing meal name
+    - description: 1-2 sentence description
+    - ingredients: array of specific ingredients (none from allergies or disliked foods)
+    - calories_approx: integer estimate
+    - benefits: 1-2 sentence explanation of why this meal fits their goal
+  `;
+
   const response = await callAIEndpoint(
     TEXT_MODEL,
-    { text: `Suggest healthy meal for ${profile.goal} with allergies ${profile.allergies} for the Health-In-Check app. Format as JSON with name, description, ingredients (array), calories_approx, benefits.` },
-    { responseMimeType: "application/json" }
+    { text: prompt },
+    { responseMimeType: "application/json", responseSchema: schema }
   );
-  return JSON.parse(response.text || "{}");
+  const parsed = JSON.parse(response.text || "{}");
+  return {
+    name: String(parsed.name || 'Balanced Whole-Food Bowl'),
+    description: String(parsed.description || 'A nutrient-dense meal tailored to your preferences.'),
+    ingredients: Array.isArray(parsed.ingredients) ? parsed.ingredients.map((i: unknown) => String(i)) : [],
+    calories_approx: Number.isFinite(Number(parsed.calories_approx)) ? Math.round(Number(parsed.calories_approx)) : 450,
+    benefits: String(parsed.benefits || 'Balanced macronutrients and whole-food micronutrients.')
+  };
 };
 
 export const runFitnessAgent = async (profile: UserProfile): Promise<WorkoutRecommendation> => {
@@ -408,24 +444,290 @@ export const runFitnessAgent = async (profile: UserProfile): Promise<WorkoutReco
   return JSON.parse(response.text || "{}");
 };
 
-export const runIngredientParserAgent = async (log: DailyFoodLog): Promise<ParsedIngredients> => {
-  logAgentAction("Parsing Log Ingredients");
+export function normalizeDayAnalysis(raw: any): DayAnalysis {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const rawMacros = source.macro_breakdown && typeof source.macro_breakdown === 'object' ? source.macro_breakdown : {};
+
+  const normalizeText = (val: unknown): string => {
+    if (typeof val === 'string') return val.trim();
+    if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+    return '';
+  };
+
+  const nutrients_received: { name: string; amount: string }[] = Array.isArray(source.nutrients_received)
+    ? source.nutrients_received
+        .map((item: any) => {
+          if (typeof item === 'string') {
+            const clean = item.trim();
+            return clean ? { name: clean, amount: '' } : null;
+          }
+          if (item && typeof item === 'object') {
+            const name = normalizeText(item.name || item.nutrient || item.title || item.label);
+            const amount = normalizeText(item.amount || item.value || item.quantity || item.level || item.dosage);
+            return name ? { name, amount } : null;
+          }
+          return null;
+        })
+        .filter((x): x is { name: string; amount: string } => Boolean(x))
+    : [];
+
+  const nutrients_missing: { name: string; importance: string }[] = Array.isArray(source.nutrients_missing)
+    ? source.nutrients_missing
+        .map((item: any) => {
+          if (typeof item === 'string') {
+            const clean = item.trim();
+            return clean ? { name: clean, importance: '' } : null;
+          }
+          if (item && typeof item === 'object') {
+            const name = normalizeText(item.name || item.nutrient || item.title || item.label);
+            const importance = normalizeText(item.importance || item.reason || item.impact || item.description);
+            return name ? { name, importance } : null;
+          }
+          return null;
+        })
+        .filter((x): x is { name: string; importance: string } => Boolean(x))
+    : [];
+
+  let recommendations: { nutrient: string; food_to_eat: string; reason: string }[] = Array.isArray(source.recommendations)
+    ? source.recommendations
+        .map((item: any, idx: number) => {
+          const fallbackNutrient = nutrients_missing[idx]?.name || '';
+          if (typeof item === 'string') {
+            const clean = item.trim();
+            if (!clean) return null;
+            return {
+              nutrient: fallbackNutrient || 'Nutrient Gap',
+              food_to_eat: clean,
+              reason: nutrients_missing[idx]?.importance || ''
+            };
+          }
+          if (item && typeof item === 'object') {
+            const nutrient = normalizeText(item.nutrient || item.name || item.deficiency || item.missing) || fallbackNutrient;
+            const food_to_eat = normalizeText(
+              item.food_to_eat || item.food || item.foods || item.suggestion || item.recommendation || item.eat
+            );
+            const reason = normalizeText(item.reason || item.importance || item.benefit || item.impact || item.why);
+            if (!nutrient && !food_to_eat && !reason) return null;
+            return {
+              nutrient: nutrient || 'Nutrient Gap',
+              food_to_eat: food_to_eat || 'Whole foods rich in this nutrient',
+              reason
+            };
+          }
+          return null;
+        })
+        .filter((x): x is { nutrient: string; food_to_eat: string; reason: string } => Boolean(x))
+    : [];
+
+  // If the AI listed missing nutrients without structured recommendations, synthesize clear cards from nutrients_missing
+  if (recommendations.length === 0 && nutrients_missing.length > 0) {
+    recommendations = nutrients_missing.map((m) => ({
+      nutrient: m.name,
+      food_to_eat: `Foods rich in ${m.name}`,
+      reason: m.importance || `Your logged meals appear low in ${m.name} today.`
+    }));
+  }
+
+  const rawScore = Number(source.overall_quality_score);
+  const overall_quality_score = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
+  const rawCalories = Number(source.calories_total_approx);
+  const calories_total_approx = Number.isFinite(rawCalories) ? Math.max(0, Math.round(rawCalories)) : 0;
+
+  return {
+    calories_total_approx,
+    macro_breakdown: {
+      protein: normalizeText(rawMacros.protein) || '0g',
+      carbs: normalizeText(rawMacros.carbs) || '0g',
+      fats: normalizeText(rawMacros.fats || rawMacros.fat) || '0g'
+    },
+    nutrients_received,
+    nutrients_missing,
+    recommendations,
+    overall_quality_score,
+    summary: normalizeText(source.summary) || 'Daily nutrition analysis complete.'
+  };
+}
+
+export const runMealPhotoAgent = async (
+  imageBase64: string,
+  mealType: 'breakfast' | 'lunch' | 'dinner' | 'snack'
+): Promise<{ meal_description: string; detected_items: string[] }> => {
+  logAgentAction("Analyzing Meal Photo", { mealType });
+
+  const prompt = `
+    You are a nutrition logging assistant for Health-In-Check.
+    Look at this photo of the user's ${mealType} meal or snack.
+    1. Identify every visible food and drink item on the plate, bowl, cup, or packaging.
+    2. Estimate practical everyday portion sizes (e.g., "2 scrambled eggs, 1 slice whole wheat toast with butter, 1 cup black coffee").
+    3. Write a concise, natural, comma-separated meal_description suitable for a food log entry.
+    4. If no food or beverage is clearly visible in the photo, return an empty detected_items array and explain briefly in meal_description.
+  `;
+
+  const schema: Schema = {
+    type: Type.OBJECT,
+    properties: {
+      meal_description: { type: Type.STRING },
+      detected_items: { type: Type.ARRAY, items: { type: Type.STRING } }
+    },
+    required: ["meal_description", "detected_items"]
+  };
+
   const response = await callAIEndpoint(
     TEXT_MODEL,
-    { text: `Parse ingredients from this meal log: ${JSON.stringify(log)}. Return JSON with breakfast, lunch, dinner, snack arrays for Health-In-Check analysis.` },
-    { responseMimeType: "application/json" }
+    {
+      parts: [
+        { inlineData: { mimeType: "image/jpeg", data: imageBase64 } },
+        { text: prompt }
+      ]
+    },
+    { responseMimeType: "application/json", responseSchema: schema, temperature: 0.2 },
+    3
   );
-  return JSON.parse(response.text || "{}");
+
+  const parsed = JSON.parse(response.text || "{}");
+  const detected_items = Array.isArray(parsed.detected_items)
+    ? parsed.detected_items.map((i: unknown) => String(i || '').trim()).filter(Boolean)
+    : [];
+  const meal_description = String(parsed.meal_description || '').trim() || detected_items.join(', ');
+
+  if (!meal_description || detected_items.length === 0) {
+    throw new Error("Couldn't clearly identify food in that photo. Try a closer, well-lit shot of your meal.");
+  }
+
+  return { meal_description, detected_items };
+};
+
+export const runIngredientParserAgent = async (log: DailyFoodLog): Promise<ParsedIngredients> => {
+  logAgentAction("Parsing Log Ingredients");
+  const schema: Schema = {
+    type: Type.OBJECT,
+    properties: {
+      breakfast: { type: Type.ARRAY, items: { type: Type.STRING } },
+      lunch: { type: Type.ARRAY, items: { type: Type.STRING } },
+      dinner: { type: Type.ARRAY, items: { type: Type.STRING } },
+      snack: { type: Type.ARRAY, items: { type: Type.STRING } }
+    },
+    required: ["breakfast", "lunch", "dinner", "snack"]
+  };
+
+  const response = await callAIEndpoint(
+    TEXT_MODEL,
+    {
+      text: `Extract individual food items and ingredients from this daily food log: ${JSON.stringify({
+        breakfast: log.breakfast,
+        lunch: log.lunch,
+        dinner: log.dinner,
+        snack: log.snack
+      })}. Return arrays of strings for breakfast, lunch, dinner, and snack (empty array if nothing logged).`
+    },
+    { responseMimeType: "application/json", responseSchema: schema }
+  );
+  const parsed = JSON.parse(response.text || "{}");
+  return {
+    breakfast: Array.isArray(parsed.breakfast) ? parsed.breakfast : [],
+    lunch: Array.isArray(parsed.lunch) ? parsed.lunch : [],
+    dinner: Array.isArray(parsed.dinner) ? parsed.dinner : [],
+    snack: Array.isArray(parsed.snack) ? parsed.snack : []
+  };
 };
 
 export const runNutrientLogAgent = async (log: DailyFoodLog, profile: UserProfile): Promise<DayAnalysis> => {
   logAgentAction("Conducting Intake Synthesis");
+  const schema: Schema = {
+    type: Type.OBJECT,
+    properties: {
+      calories_total_approx: { type: Type.INTEGER },
+      macro_breakdown: {
+        type: Type.OBJECT,
+        properties: {
+          protein: { type: Type.STRING },
+          carbs: { type: Type.STRING },
+          fats: { type: Type.STRING }
+        },
+        required: ["protein", "carbs", "fats"]
+      },
+      nutrients_received: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            amount: { type: Type.STRING }
+          },
+          required: ["name", "amount"]
+        }
+      },
+      nutrients_missing: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            importance: { type: Type.STRING }
+          },
+          required: ["name", "importance"]
+        }
+      },
+      recommendations: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            nutrient: { type: Type.STRING },
+            food_to_eat: { type: Type.STRING },
+            reason: { type: Type.STRING }
+          },
+          required: ["nutrient", "food_to_eat", "reason"]
+        }
+      },
+      overall_quality_score: { type: Type.INTEGER },
+      summary: { type: Type.STRING }
+    },
+    required: [
+      "calories_total_approx",
+      "macro_breakdown",
+      "nutrients_received",
+      "nutrients_missing",
+      "recommendations",
+      "overall_quality_score",
+      "summary"
+    ]
+  };
+
+  const prompt = `
+    You are a nutrition analyst for Health-In-Check.
+    Analyze the user's logged food and water intake for the day:
+    Meals: ${JSON.stringify({
+      breakfast: log.breakfast,
+      lunch: log.lunch,
+      dinner: log.dinner,
+      snack: log.snack,
+      waterCups: log.waterIntake,
+      parsedIngredients: log.parsedIngredients
+    })}
+    User Goal: ${profile.goal || 'General Health'}
+    Activity Level: ${profile.activityLevel || 'Moderately Active'}
+    Allergies to STRICTLY AVOID in food suggestions: ${profile.allergies || 'None'}
+    Disliked Foods to NEVER suggest in food_to_eat: ${profile.dislikedFoods || 'None'}
+    Medications: ${profile.medications || 'None'}
+
+    Instructions:
+    - calories_total_approx: integer estimate of total calories logged.
+    - macro_breakdown: strings with units (e.g. "65g", "180g", "45g").
+    - nutrients_received: 5 to 8 key vitamins, minerals, or fiber/protein received from the logged foods, each with a plain-English name (e.g. "Vitamin C", "Iron", "Fiber") and practical amount/level (e.g. "~60 mg" or "Good").
+    - nutrients_missing: 2 to 5 specific nutrients that appear low or missing from today's intake, with exact nutrient name and concise importance.
+    - recommendations: For EACH missing nutrient, specify the exact nutrient name (e.g. "Magnesium", "Fiber", "Vitamin D"), a concrete allergy-safe and dislike-free food_to_eat (e.g. "Spinach or pumpkin seeds"), and a clear 1-sentence reason.
+    - overall_quality_score: integer 0-100.
+    - summary: friendly, practical 2-sentence summary in plain English.
+  `;
+
   const response = await callAIEndpoint(
     PRO_MODEL,
-    { text: `Analyze intake for Health-In-Check: ${JSON.stringify(log)} for goal ${profile.goal}. Return detailed nutritional analysis including macro_breakdown (protein, carbs, fats as strings), nutrients_received, nutrients_missing, recommendations, overall_quality_score, summary. Ensure macro_breakdown object is present.` },
-    { responseMimeType: "application/json" }
+    { text: prompt },
+    { responseMimeType: "application/json", responseSchema: schema }
   );
-  return JSON.parse(response.text || "{}");
+  const raw = JSON.parse(response.text || "{}");
+  return normalizeDayAnalysis(raw);
 };
 
 export const runPeriodSummaryAgent = async (logs: DailyFoodLog[], periodType: ReportPeriod, profile: UserProfile): Promise<PeriodReport> => {
@@ -437,12 +739,14 @@ export const runPeriodSummaryAgent = async (logs: DailyFoodLog[], periodType: Re
     
     User Goal: ${profile.goal}
     Activity Level: ${profile.activityLevel}
+    Allergies to STRICTLY AVOID: ${profile.allergies || 'None'}
+    Disliked Foods to NEVER suggest: ${profile.dislikedFoods || 'None'}
     
     Logs Provided: ${JSON.stringify(logs)}
     
     Output a detailed JSON report. 
     CRITICAL: You must identify:
-    1. Deficiencies: What nutrients are missing consistently? Suggest specific foods.
+    1. Deficiencies: What nutrients are missing consistently? Suggest specific allergy-safe foods that exclude any disliked foods.
     2. Excessive Intake: What is the user eating too much of (sugar, sodium, processed fats)?
     3. Key Trends: Patterns in eating habits.
     4. Score: 0-100 health score for the period.

@@ -7,6 +7,7 @@ import { logoutUser, deleteCurrentAccount } from '../services/authService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import {
   COMMON_ALLERGENS,
+  COMMON_DISLIKED_FOODS,
   parseProfileItemList,
   serializeProfileItemList,
   getFriendlyFirstName
@@ -32,7 +33,8 @@ import {
   Plus,
   X,
   Check,
-  Sparkles
+  Sparkles,
+  ThumbsDown
 } from 'lucide-react';
 import LegalModal from '../components/LegalModal';
 import BetaFeedbackModal from '../components/BetaFeedbackModal';
@@ -67,6 +69,10 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
   const [noMedications, setNoMedications] = useState(false);
   const [medicationDraft, setMedicationDraft] = useState('');
 
+  const [dislikedItems, setDislikedItems] = useState<string[]>([]);
+  const [noDislikes, setNoDislikes] = useState(false);
+  const [dislikedDraft, setDislikedDraft] = useState('');
+
   useEffect(() => {
     const loadProfile = async () => {
       const p = await getUserProfile();
@@ -78,6 +84,10 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
       const parsedMeds = parseProfileItemList(p.medications);
       setMedicationItems(parsedMeds.items);
       setNoMedications(parsedMeds.isNone);
+
+      const parsedDislikes = parseProfileItemList(p.dislikedFoods);
+      setDislikedItems(parsedDislikes.items);
+      setNoDislikes(parsedDislikes.isNone);
     };
     loadProfile();
   }, []);
@@ -100,7 +110,8 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
     goal: z.string().optional(),
     activityLevel: z.string().optional(),
     allergies: z.string().max(500, 'Too many characters').optional(),
-    medications: z.string().max(500, 'Too many characters').optional()
+    medications: z.string().max(500, 'Too many characters').optional(),
+    dislikedFoods: z.string().max(500, 'Too many characters').optional()
   });
 
   const markDirty = () => {
@@ -204,6 +215,56 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
     });
   };
 
+  const addDislikedItem = (raw: string) => {
+    const parsed = parseProfileItemList(DOMPurify.sanitize(raw));
+    if (!parsed.isNone && parsed.items.length === 0) return;
+    markDirty();
+    if (parsed.isNone) {
+      setNoDislikes(true);
+      setDislikedItems([]);
+    } else {
+      setNoDislikes(false);
+      setDislikedItems(prev => {
+        const next = [...prev];
+        for (const item of parsed.items) {
+          if (!next.some(existing => existing.toLowerCase() === item.toLowerCase())) {
+            next.push(item);
+          }
+        }
+        return next;
+      });
+    }
+    setDislikedDraft('');
+  };
+
+  const toggleCommonDislike = (food: string) => {
+    markDirty();
+    const exists = dislikedItems.some(item => item.toLowerCase() === food.toLowerCase());
+    if (exists) {
+      setDislikedItems(prev => prev.filter(item => item.toLowerCase() !== food.toLowerCase()));
+    } else {
+      setNoDislikes(false);
+      setDislikedItems(prev => [...prev, food]);
+    }
+  };
+
+  const removeDislikedItem = (itemToRemove: string) => {
+    markDirty();
+    setDislikedItems(prev => prev.filter(item => item !== itemToRemove));
+  };
+
+  const toggleNoDislikes = () => {
+    markDirty();
+    setNoDislikes(prev => {
+      const next = !prev;
+      if (next) {
+        setDislikedItems([]);
+        setDislikedDraft('');
+      }
+      return next;
+    });
+  };
+
   const handleSave = async () => {
     if (!profile) return;
     setValidationError(null);
@@ -250,8 +311,30 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
       setMedicationDraft('');
     }
 
+    let finalDislikes = dislikedItems;
+    let finalNoDislikes = noDislikes;
+    if (dislikedDraft.trim()) {
+      const parsedDraft = parseProfileItemList(DOMPurify.sanitize(dislikedDraft));
+      if (parsedDraft.isNone) {
+        finalDislikes = [];
+        finalNoDislikes = true;
+      } else if (parsedDraft.items.length > 0) {
+        finalDislikes = [...finalDislikes];
+        for (const item of parsedDraft.items) {
+          if (!finalDislikes.some(i => i.toLowerCase() === item.toLowerCase())) {
+            finalDislikes.push(item);
+          }
+        }
+        finalNoDislikes = false;
+      }
+      setDislikedItems(finalDislikes);
+      setNoDislikes(finalNoDislikes);
+      setDislikedDraft('');
+    }
+
     const serializedAllergies = serializeProfileItemList(finalAllergies, finalNoAllergies);
     const serializedMedications = serializeProfileItemList(finalMeds, finalNoMeds);
+    const serializedDislikes = serializeProfileItemList(finalDislikes, finalNoDislikes);
     const sanitizedName = DOMPurify.sanitize(profile.username || '').trim();
 
     try {
@@ -263,7 +346,8 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
         goal: profile.goal,
         activityLevel: profile.activityLevel,
         allergies: serializedAllergies,
-        medications: serializedMedications
+        medications: serializedMedications,
+        dislikedFoods: serializedDislikes
       });
     } catch (e: any) {
       setValidationError(e.errors?.[0]?.message || 'Invalid profile data');
@@ -275,7 +359,8 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
       username: sanitizedName || 'Guest',
       height: DOMPurify.sanitize(profile.height || ''),
       allergies: DOMPurify.sanitize(serializedAllergies),
-      medications: DOMPurify.sanitize(serializedMedications)
+      medications: DOMPurify.sanitize(serializedMedications),
+      dislikedFoods: DOMPurify.sanitize(serializedDislikes)
     };
 
     setSaving(true);
@@ -295,10 +380,14 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
         : finalMeds.length > 0
           ? `${finalMeds.length} ${finalMeds.length === 1 ? 'medication' : 'medications'}`
           : 'medications not set';
+      const dislikeDesc =
+        finalDislikes.length > 0
+          ? ` · avoiding ${finalDislikes.length} disliked ${finalDislikes.length === 1 ? 'food' : 'foods'}`
+          : '';
       setSavedSummary(
         friendly
-          ? `Profile saved for ${friendly} — screening ${allergyDesc} & ${medDesc} on every scan.`
-          : `Profile saved — screening ${allergyDesc} & ${medDesc} on every scan.`
+          ? `Profile saved for ${friendly} — screening ${allergyDesc} & ${medDesc}${dislikeDesc}.`
+          : `Profile saved — screening ${allergyDesc} & ${medDesc}${dislikeDesc}.`
       );
     } catch (err: any) {
       setSaved(false);
@@ -385,7 +474,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               </div>
               <button
                 onClick={onShowSubscription}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors"
+                className="bg-emerald-700 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors"
               >
                 Manage / Upgrade
               </button>
@@ -702,8 +791,119 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
                 </>
               )}
 
-              <p className="text-[10px] text-slate-500">
+              <p className="text-[11px] text-slate-400">
                 *Each medication is checked individually for adverse food-drug interactions.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-amber-500/25 bg-amber-950/10 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
+                  <ThumbsDown className="w-3.5 h-3.5" /> Foods You Dislike
+                </label>
+                {noDislikes ? (
+                  <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    Confirmed: None
+                  </span>
+                ) : dislikedItems.length > 0 ? (
+                  <span className="text-[10px] font-bold text-amber-200 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                    {dislikedItems.length} {dislikedItems.length === 1 ? 'food' : 'foods'} excluded
+                  </span>
+                ) : null}
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={noDislikes}
+                onClick={toggleNoDislikes}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border text-xs font-semibold transition-all ${
+                  noDislikes
+                    ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                    : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <span>No Food Dislikes (None)</span>
+                <span
+                  className={`w-4 h-4 rounded flex items-center justify-center border ${
+                    noDislikes ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'border-slate-500'
+                  }`}
+                >
+                  {noDislikes && <Check className="w-3 h-3" />}
+                </span>
+              </button>
+
+              {!noDislikes && (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_DISLIKED_FOODS.map((food) => {
+                      const active = dislikedItems.some(i => i.toLowerCase() === food.toLowerCase());
+                      return (
+                        <button
+                          key={food}
+                          type="button"
+                          onClick={() => toggleCommonDislike(food)}
+                          className={`text-[11px] px-2.5 py-1 rounded-full border font-semibold transition-colors ${
+                            active
+                              ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                              : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white'
+                          }`}
+                        >
+                          {food}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={dislikedDraft}
+                      onChange={(e) => setDislikedDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addDislikedItem(dislikedDraft);
+                        }
+                      }}
+                      placeholder="Add a food you dislike (e.g. Liver, Tofu)..."
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:border-amber-400 outline-none placeholder:text-slate-400"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Add Disliked Food"
+                      onClick={() => addDislikedItem(dislikedDraft)}
+                      disabled={!dislikedDraft.trim()}
+                      className="px-3 py-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-slate-950 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add
+                    </button>
+                  </div>
+
+                  {dislikedItems.length > 0 && (
+                    <ul className="space-y-1.5 pt-1">
+                      {dislikedItems.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-center justify-between bg-slate-900/90 border border-amber-500/30 rounded-lg px-3 py-2 text-xs text-white"
+                        >
+                          <span className="font-semibold">{item}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item}`}
+                            onClick={() => removeDislikedItem(item)}
+                            className="text-slate-400 hover:text-amber-300 p-0.5"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+
+              <p className="text-[11px] text-slate-400">
+                *Kept out of meal ideas, healthier swaps, and nutrition gap recommendations.
               </p>
             </div>
 
@@ -718,7 +918,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
               disabled={saving}
               className={`w-full py-4 rounded-xl font-bold shadow-lg flex items-center justify-center gap-2 transition-all ${
                 saved
-                  ? 'bg-emerald-600 text-white'
+                  ? 'bg-emerald-700 text-white'
                   : 'bg-orange-600 hover:bg-orange-500 text-white disabled:opacity-50'
               }`}
             >

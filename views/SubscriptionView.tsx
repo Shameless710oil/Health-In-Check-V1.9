@@ -135,7 +135,7 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
                   ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-purple-900/20'
                   : isPass
                     ? 'bg-teal-500 hover:bg-teal-400 text-slate-950 shadow-teal-900/20'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-900/20'
+                    : 'bg-emerald-700 hover:bg-emerald-600 text-white shadow-emerald-900/20'
               }`}
             >
               {isUltra ? <Zap className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}

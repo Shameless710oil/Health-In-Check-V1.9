@@ -55,7 +55,7 @@ const MealsTab: React.FC<MealsTabProps> = ({ onShowSubscription }) => {
               <div className="bg-blue-900/10 rounded-2xl p-8 border border-blue-500/20">
                 <ChefHat className="w-12 h-12 text-blue-500 mx-auto mb-4" />
                 <h3 className="text-white font-bold mb-2">Hungry for something healthy?</h3>
-                <p className="text-slate-400 text-sm mb-6">Get a clean-label, whole-food meal idea tailored to your profile & allergies.</p>
+                <p className="text-slate-300 text-sm mb-6">Get a clean-label, whole-food meal idea tailored to your profile, allergies &amp; food dislikes.</p>
                 <button 
                   onClick={getMeal}
                   className="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 transition-all"
@@ -70,7 +70,7 @@ const MealsTab: React.FC<MealsTabProps> = ({ onShowSubscription }) => {
         {loading && (
           <div className="flex flex-col items-center justify-center py-20">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mb-4"></div>
-            <p className="text-blue-400 animate-pulse">Checking allergies & cooking up ideas...</p>
+            <p className="text-blue-300 animate-pulse">Checking allergies, dislikes &amp; cooking up ideas...</p>
           </div>
         )}
 
@@ -78,7 +78,7 @@ const MealsTab: React.FC<MealsTabProps> = ({ onShowSubscription }) => {
           <div className="animate-fade-in">
             <div className="flex justify-between items-end mb-4">
               <h3 className="text-xl font-bold text-white">Recommended Dish</h3>
-              <button onClick={getMeal} className="flex items-center gap-1 text-xs text-blue-400 hover:text-white">
+              <button onClick={getMeal} className="flex items-center gap-1 text-xs text-blue-300 hover:text-white">
                  <RefreshCw className="w-3 h-3" /> New Idea
               </button>
             </div>
@@ -92,15 +92,15 @@ const MealsTab: React.FC<MealsTabProps> = ({ onShowSubscription }) => {
                />
                <div className="p-6 relative">
                  <div className="absolute -top-10 right-4 bg-slate-900 border border-slate-700 text-white px-4 py-2 rounded-xl shadow-lg">
-                    <span className="block text-xs text-slate-400 uppercase tracking-wider">Calories</span>
-                    <span className="font-bold text-blue-400">~{meal.calories_approx}</span>
+                    <span className="block text-xs text-slate-300 uppercase tracking-wider">Calories</span>
+                    <span className="font-bold text-blue-300">~{meal.calories_approx}</span>
                  </div>
 
                  <h4 className="text-2xl font-black text-white mb-2">{meal.name}</h4>
                  <p className="text-slate-300 text-sm leading-relaxed mb-6">{meal.description}</p>
 
                  <div className="mb-6">
-                    <h5 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">Key Ingredients</h5>
+                    <h5 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Key Ingredients</h5>
                     <div className="flex flex-wrap gap-2">
                       {meal.ingredients.map((ing, i) => (
                         <span key={i} className="text-xs bg-slate-800 text-blue-200 px-3 py-1 rounded-full border border-slate-700">

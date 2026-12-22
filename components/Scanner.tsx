@@ -259,7 +259,7 @@ const Scanner: React.FC<ScannerProps> = ({ onScanStart, onScanComplete, onScanEr
             <div className="flex flex-col gap-4">
               <button
                 onClick={() => cameraInputRef.current?.click()}
-                className="w-full py-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-lg transition-all transform active:scale-95 flex items-center justify-center gap-3"
+                className="w-full py-4 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl shadow-lg transition-all transform active:scale-95 flex items-center justify-center gap-3"
               >
                 <Camera className="w-6 h-6" />
                 <span>Capture Label / QR</span>
@@ -332,7 +332,7 @@ const Scanner: React.FC<ScannerProps> = ({ onScanStart, onScanComplete, onScanEr
                     <button
                       type="submit"
                       disabled={!manualIngredientsText.trim()}
-                      className="w-full min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 text-white font-bold rounded-xl transition-all"
+                      className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-700 disabled:text-slate-500 text-white font-bold rounded-xl transition-all"
                     >
                       Analyze Ingredients
                     </button>

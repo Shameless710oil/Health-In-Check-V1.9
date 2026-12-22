@@ -138,7 +138,7 @@ const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess, onBackToGuest }) => 
                     setPendingConfirmationEmail(null);
                     setIsLogin(true);
                   }}
-                  className="w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition-colors"
+                  className="w-full py-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm transition-colors"
                 >
                   Switch to Login
                 </button>
