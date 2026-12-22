@@ -39,6 +39,7 @@ const DEFAULT_PROFILE: UserProfile = {
   height: '',
   allergies: '',
   medications: '',
+  dislikedFoods: '',
   activityLevel: 'Moderately Active',
   goal: 'General Health'
 };
@@ -52,6 +53,7 @@ const ADMIN_PROFILE: UserProfile = {
   height: "6'0",
   allergies: 'None',
   medications: 'None',
+  dislikedFoods: 'None',
   activityLevel: 'Very Active',
   goal: 'Tone & Sculpt'
 };
@@ -89,6 +91,7 @@ export function rowToUserProfile(row: Record<string, any>): UserProfile {
     height: String(row.height || ''),
     allergies: String(row.allergies || ''),
     medications: String(row.medications || ''),
+    dislikedFoods: String(row.disliked_foods ?? row.dislikedFoods ?? ''),
     activityLevel,
     goal
   };
@@ -117,6 +120,7 @@ export function userProfileToDbPatch(profile: UserProfile): Record<string, any> 
     height: String(profile.height || '').slice(0, 20),
     allergies: String(profile.allergies || '').slice(0, 500),
     medications: String(profile.medications || '').slice(0, 500),
+    disliked_foods: String(profile.dislikedFoods || '').slice(0, 500),
     activity_level: VALID_ACTIVITY_LEVELS.has(profile.activityLevel)
       ? profile.activityLevel
       : DEFAULT_PROFILE.activityLevel,
@@ -455,6 +459,10 @@ export const syncGuestDataToCloud = async (): Promise<void> => {
           }
           if (!String(cloud.medications || '').trim() && String(localProfile.medications || '').trim()) {
             merged.medications = String(localProfile.medications);
+            changed = true;
+          }
+          if (!String(cloud.dislikedFoods || '').trim() && String(localProfile.dislikedFoods || '').trim()) {
+            merged.dislikedFoods = String(localProfile.dislikedFoods);
             changed = true;
           }
           if (

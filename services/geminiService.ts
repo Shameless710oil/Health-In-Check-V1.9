@@ -251,13 +251,14 @@ export const runAnalysisAgent = async (
     - User Profile Goals: ${userProfile?.goal || "General Health"}
     - User Allergies: ${userProfile?.allergies || "None"}
     - User Medications: ${userProfile?.medications || "None"}
+    - User Disliked Foods (NEVER suggest in substitutions): ${userProfile?.dislikedFoods || "None"}
     - Verified @food.chem.intel Database Matches: ${JSON.stringify(deterministicReport.hazards)}
     - Verified Live OpenFDA Recall Matches: ${JSON.stringify(deterministicReport.recalls)}
 
     Rules:
     1. Use the Verified @food.chem.intel Database Matches as ground truth for hazards and regulatory status.
     2. Never fabricate or simulate FDA recalls — only report verified recalls from the provided OpenFDA list.
-    3. Identify any additional hazardous additives, allergy warnings, drug-food interactions, nutrient blockers, and clean-label brand substitutions.
+    3. Identify any additional hazardous additives, allergy warnings, drug-food interactions, nutrient blockers, and clean-label brand substitutions (strictly excluding user allergies and disliked foods).
     4. ONLY report ingredients and hazards strictly present in the provided ingredients list. NEVER invent unprinted ingredients.
   `;
 
@@ -355,12 +356,47 @@ export const runAnalysisAgent = async (
 
 export const runMealAgent = async (profile: UserProfile): Promise<MealRecommendation> => {
   logAgentAction("Generating Nutritional Recommendation");
+  const schema: Schema = {
+    type: Type.OBJECT,
+    properties: {
+      name: { type: Type.STRING },
+      description: { type: Type.STRING },
+      ingredients: { type: Type.ARRAY, items: { type: Type.STRING } },
+      calories_approx: { type: Type.INTEGER },
+      benefits: { type: Type.STRING }
+    },
+    required: ["name", "description", "ingredients", "calories_approx", "benefits"]
+  };
+
+  const prompt = `
+    Suggest a clean-label, whole-food healthy meal for a Health-In-Check user.
+    - User Goal: ${profile.goal || 'General Health'}
+    - Activity Level: ${profile.activityLevel || 'Moderately Active'}
+    - Allergies to STRICTLY EXCLUDE: ${profile.allergies || 'None'}
+    - Disliked Foods to STRICTLY EXCLUDE (never include these or close derivatives): ${profile.dislikedFoods || 'None'}
+    - Medications to keep in mind for food interactions: ${profile.medications || 'None'}
+
+    Return JSON with:
+    - name: appetizing meal name
+    - description: 1-2 sentence description
+    - ingredients: array of specific ingredients (none from allergies or disliked foods)
+    - calories_approx: integer estimate
+    - benefits: 1-2 sentence explanation of why this meal fits their goal
+  `;
+
   const response = await callAIEndpoint(
     TEXT_MODEL,
-    { text: `Suggest healthy meal for ${profile.goal} with allergies ${profile.allergies} for the Health-In-Check app. Format as JSON with name, description, ingredients (array), calories_approx, benefits.` },
-    { responseMimeType: "application/json" }
+    { text: prompt },
+    { responseMimeType: "application/json", responseSchema: schema }
   );
-  return JSON.parse(response.text || "{}");
+  const parsed = JSON.parse(response.text || "{}");
+  return {
+    name: String(parsed.name || 'Balanced Whole-Food Bowl'),
+    description: String(parsed.description || 'A nutrient-dense meal tailored to your preferences.'),
+    ingredients: Array.isArray(parsed.ingredients) ? parsed.ingredients.map((i: unknown) => String(i)) : [],
+    calories_approx: Number.isFinite(Number(parsed.calories_approx)) ? Math.round(Number(parsed.calories_approx)) : 450,
+    benefits: String(parsed.benefits || 'Balanced macronutrients and whole-food micronutrients.')
+  };
 };
 
 export const runFitnessAgent = async (profile: UserProfile): Promise<WorkoutRecommendation> => {
@@ -672,6 +708,7 @@ export const runNutrientLogAgent = async (log: DailyFoodLog, profile: UserProfil
     User Goal: ${profile.goal || 'General Health'}
     Activity Level: ${profile.activityLevel || 'Moderately Active'}
     Allergies to STRICTLY AVOID in food suggestions: ${profile.allergies || 'None'}
+    Disliked Foods to NEVER suggest in food_to_eat: ${profile.dislikedFoods || 'None'}
     Medications: ${profile.medications || 'None'}
 
     Instructions:
@@ -679,7 +716,7 @@ export const runNutrientLogAgent = async (log: DailyFoodLog, profile: UserProfil
     - macro_breakdown: strings with units (e.g. "65g", "180g", "45g").
     - nutrients_received: 5 to 8 key vitamins, minerals, or fiber/protein received from the logged foods, each with a plain-English name (e.g. "Vitamin C", "Iron", "Fiber") and practical amount/level (e.g. "~60 mg" or "Good").
     - nutrients_missing: 2 to 5 specific nutrients that appear low or missing from today's intake, with exact nutrient name and concise importance.
-    - recommendations: For EACH missing nutrient, specify the exact nutrient name (e.g. "Magnesium", "Fiber", "Vitamin D"), a concrete allergy-safe food_to_eat (e.g. "Spinach or pumpkin seeds"), and a clear 1-sentence reason.
+    - recommendations: For EACH missing nutrient, specify the exact nutrient name (e.g. "Magnesium", "Fiber", "Vitamin D"), a concrete allergy-safe and dislike-free food_to_eat (e.g. "Spinach or pumpkin seeds"), and a clear 1-sentence reason.
     - overall_quality_score: integer 0-100.
     - summary: friendly, practical 2-sentence summary in plain English.
   `;
@@ -702,12 +739,14 @@ export const runPeriodSummaryAgent = async (logs: DailyFoodLog[], periodType: Re
     
     User Goal: ${profile.goal}
     Activity Level: ${profile.activityLevel}
+    Allergies to STRICTLY AVOID: ${profile.allergies || 'None'}
+    Disliked Foods to NEVER suggest: ${profile.dislikedFoods || 'None'}
     
     Logs Provided: ${JSON.stringify(logs)}
     
     Output a detailed JSON report. 
     CRITICAL: You must identify:
-    1. Deficiencies: What nutrients are missing consistently? Suggest specific foods.
+    1. Deficiencies: What nutrients are missing consistently? Suggest specific allergy-safe foods that exclude any disliked foods.
     2. Excessive Intake: What is the user eating too much of (sugar, sodium, processed fats)?
     3. Key Trends: Patterns in eating habits.
     4. Score: 0-100 health score for the period.

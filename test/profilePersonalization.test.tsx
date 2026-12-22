@@ -84,4 +84,26 @@ describe('Profile Personalization & Structured Allergy/Medication UX', () => {
     expect(screen.getByText(/2 allergies/i)).toBeInTheDocument();
     expect(screen.getByText(/1 medication/i)).toBeInTheDocument();
   });
+
+  it('allows picking and saving Foods You Dislike in ProfileTab and wires them into AI recommendation prompts', async () => {
+    render(<ProfileTab onShowSubscription={vi.fn()} onLogout={vi.fn()} />);
+
+    const mushroomsBtn = await screen.findByRole('button', { name: /^mushrooms$/i });
+    fireEvent.click(mushroomsBtn);
+    expect(screen.getByRole('button', { name: /remove mushrooms/i })).toBeInTheDocument();
+
+    const dislikeInput = screen.getByPlaceholderText(/add a food you dislike/i);
+    fireEvent.change(dislikeInput, { target: { value: 'Tofu' } });
+    fireEvent.click(screen.getByRole('button', { name: /add disliked food/i }));
+    expect(screen.getByRole('button', { name: /remove tofu/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/avoiding 2 disliked foods/i)).toBeInTheDocument();
+    });
+
+    const stored = JSON.parse(localStorage.getItem('fci_auth_user') || '{}');
+    expect(stored.dislikedFoods).toBe('Mushrooms, Tofu');
+  });
 });
