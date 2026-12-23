@@ -112,10 +112,17 @@ export default async function handler(req: any, res: any) {
       return res.status(403).json({ error: 'Invalid beta access code. Double-check the code from your invite.' });
     }
 
+    const resolvedEmail = String(userData.user.email || '').trim().toLowerCase();
     const { error: updateErr } = await supabaseAdmin
       .from('profiles')
-      .update({ beta_approved: true })
-      .eq('id', userData.user.id);
+      .upsert(
+        {
+          id: userData.user.id,
+          email: resolvedEmail,
+          beta_approved: true
+        },
+        { onConflict: 'id' }
+      );
 
     if (updateErr) {
       console.error('[api/beta-access] Failed to approve user:', updateErr);
