@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 
+declare const __HEALTH_IN_CHECK_SUPABASE_URL__: string | undefined;
+declare const __HEALTH_IN_CHECK_SUPABASE_KEY__: string | undefined;
+
 export interface ResolvedSupabaseClientConfig {
   url: string;
   key: string;
@@ -20,31 +23,68 @@ const isPlaceholderValue = (val: string): boolean => {
 export function resolveSupabaseClientConfig(
   overrideEnv?: Record<string, string | undefined>
 ): ResolvedSupabaseClientConfig {
+  if (overrideEnv !== undefined) {
+    const url = String(
+      overrideEnv.SUPABASE_URL ||
+        overrideEnv.NEXT_PUBLIC_SUPABASE_URL ||
+        overrideEnv.VITE_SUPABASE_URL ||
+        ''
+    ).trim();
+
+    const key = String(
+      overrideEnv.SUPABASE_PUBLISHABLE_KEY ||
+        overrideEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+        overrideEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        overrideEnv.SUPABASE_ANON_KEY ||
+        overrideEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+        overrideEnv.VITE_SUPABASE_ANON_KEY ||
+        ''
+    ).trim();
+
+    return {
+      url,
+      key,
+      isConfigured: !isPlaceholderValue(url) && !isPlaceholderValue(key)
+    };
+  }
+
+  const definedUrl =
+    typeof __HEALTH_IN_CHECK_SUPABASE_URL__ !== 'undefined'
+      ? __HEALTH_IN_CHECK_SUPABASE_URL__
+      : '';
+  const definedKey =
+    typeof __HEALTH_IN_CHECK_SUPABASE_KEY__ !== 'undefined'
+      ? __HEALTH_IN_CHECK_SUPABASE_KEY__
+      : '';
+
   const metaEnv =
-    overrideEnv === undefined && typeof import.meta !== 'undefined' && (import.meta as any).env
+    typeof import.meta !== 'undefined' && (import.meta as any).env
       ? ((import.meta as any).env as Record<string, string | undefined>)
       : {};
   const procEnv =
-    overrideEnv !== undefined
-      ? overrideEnv
-      : typeof process !== 'undefined' && process.env
-        ? process.env
-        : {};
+    typeof process !== 'undefined' && process.env
+      ? process.env
+      : ({} as Record<string, string | undefined>);
 
   const url = String(
-    procEnv.SUPABASE_URL ||
-      procEnv.VITE_SUPABASE_URL ||
+    definedUrl ||
       metaEnv.VITE_SUPABASE_URL ||
+      procEnv.SUPABASE_URL ||
+      procEnv.NEXT_PUBLIC_SUPABASE_URL ||
+      procEnv.VITE_SUPABASE_URL ||
       ''
   ).trim();
 
   const key = String(
-    procEnv.SUPABASE_PUBLISHABLE_KEY ||
-      procEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    definedKey ||
       metaEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
-      procEnv.SUPABASE_ANON_KEY ||
-      procEnv.VITE_SUPABASE_ANON_KEY ||
       metaEnv.VITE_SUPABASE_ANON_KEY ||
+      procEnv.SUPABASE_PUBLISHABLE_KEY ||
+      procEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      procEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      procEnv.SUPABASE_ANON_KEY ||
+      procEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      procEnv.VITE_SUPABASE_ANON_KEY ||
       ''
   ).trim();
 

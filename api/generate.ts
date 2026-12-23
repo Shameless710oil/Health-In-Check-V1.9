@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
-import { getSupabaseAdmin } from "./_supabaseAdmin";
-import { enforceAndConsumeAiQuota, extractBearerToken, type AiActionType } from "./_accessGate";
+import { getSupabaseAdmin } from "./_supabaseAdmin.js";
+import { enforceAndConsumeAiQuota, extractBearerToken, type AiActionType } from "./_accessGate.js";
 
 const rateLimitCache = new Map<string, { count: number; startTime: number }>();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;

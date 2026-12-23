@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from './_supabaseAdmin';
+import { getSupabaseAdmin } from './_supabaseAdmin.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 

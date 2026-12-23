@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getSupabaseAdmin } from './_supabaseAdmin';
+import { getSupabaseAdmin } from './_supabaseAdmin.js';
 
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_REQUESTS_PER_WINDOW = 5;

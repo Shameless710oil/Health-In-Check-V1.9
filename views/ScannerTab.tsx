@@ -76,7 +76,13 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
     try {
       const ocrResult = await runOCRAgent(imageBase64, detectedQrData);
       const profile = await getUserProfile();
-      const analysisReport = await runAnalysisAgent(ocrResult.ingredients || [], ocrResult.qrData, profile, ocrResult.productName);
+      const analysisReport = await runAnalysisAgent(
+        ocrResult.ingredients || [],
+        ocrResult.qrData,
+        profile,
+        ocrResult.productName,
+        ocrResult.usedOcr ? 'SCAN_ANALYSIS' : 'SCAN'
+      );
       await saveReport(analysisReport);
       incrementUsage('SCAN');
       setReport(analysisReport);

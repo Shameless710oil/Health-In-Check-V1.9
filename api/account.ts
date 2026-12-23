@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from './_supabaseAdmin';
+import { getSupabaseAdmin } from './_supabaseAdmin.js';
 
 function extractBearerToken(req: any): string | null {
   const header = req.headers?.authorization || req.headers?.Authorization;

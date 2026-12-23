@@ -78,7 +78,8 @@ describe('Task 2: Hybrid Gemini 3 Service, Literal OCR & Anti-Hallucination Guar
     expect(ocr).toEqual({
       productName: 'Neon Nacho Cheese Chips',
       ingredients: ['Yellow 6', 'Red 40', 'TBHQ'],
-      qrData: undefined
+      qrData: undefined,
+      usedOcr: false
     });
   });
 

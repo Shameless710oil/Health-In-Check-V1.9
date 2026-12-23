@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getSupabaseAdmin } from './_supabaseAdmin';
+import { getSupabaseAdmin } from './_supabaseAdmin.js';
 
 const VALID_TYPES = new Set(['BUG', 'FEATURE', 'OTHER']);
 const MAX_MESSAGE_LENGTH = 2000;

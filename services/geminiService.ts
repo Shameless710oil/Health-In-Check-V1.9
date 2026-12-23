@@ -106,7 +106,7 @@ const callAIEndpoint = async (
 };
 
 // --- AGENT 1: OCR & Ingredient Extraction ---
-export const runOCRAgent = async (imageBase64: string, localQrData: string | null): Promise<{ ingredients: string[], qrData?: string, productName?: string }> => {
+export const runOCRAgent = async (imageBase64: string, localQrData: string | null): Promise<{ ingredients: string[], qrData?: string, productName?: string, usedOcr?: boolean }> => {
   if (localQrData) {
     try {
       const parsed = JSON.parse(localQrData);
@@ -118,7 +118,8 @@ export const runOCRAgent = async (imageBase64: string, localQrData: string | nul
         return {
           productName: parsed.productName,
           ingredients: parsed.ingredients,
-          qrData: undefined
+          qrData: undefined,
+          usedOcr: false
         };
       }
     } catch {
@@ -175,7 +176,8 @@ export const runOCRAgent = async (imageBase64: string, localQrData: string | nul
   return {
     productName: typeof result.productName === 'string' && result.productName.trim() ? result.productName.trim() : undefined,
     ingredients: cleanedIngredients,
-    qrData: typeof result.qrData === 'string' && result.qrData.trim() ? result.qrData.trim() : undefined
+    qrData: typeof result.qrData === 'string' && result.qrData.trim() ? result.qrData.trim() : undefined,
+    usedOcr: true
   };
 };
 
@@ -257,7 +259,8 @@ export const runAnalysisAgent = async (
   ingredients: string[],
   qrData?: string,
   userProfile?: UserProfile,
-  productName?: string
+  productName?: string,
+  actionType: ClientActionType = 'SCAN_ANALYSIS'
 ): Promise<AnalysisReport> => {
   logAgentAction("Starting Deep Toxicology Analysis", { ingredients });
 
@@ -273,7 +276,7 @@ export const runAnalysisAgent = async (
   const prompt = `
     You are the @food.chem.intel // Health-In-Check Watchdog Engine.
     
-    Orchestrate an evidence-based food toxicology report for these ingredients: ${JSON.stringify(ingredients)}.
+    Orchestrate an evidence-based, easy-to-read food toxicology and nutrition report for these ingredients: ${JSON.stringify(ingredients)}.
     Context:
     - Product: ${productName || "Scanned Food Product"}
     - User Profile Goals: ${userProfile?.goal || "General Health"}
@@ -283,11 +286,20 @@ export const runAnalysisAgent = async (
     - Verified @food.chem.intel Database Matches: ${JSON.stringify(deterministicReport.hazards)}
     - Verified Live OpenFDA Recall Matches: ${JSON.stringify(deterministicReport.recalls)}
 
+    Scoring Rubric (overall_score: integer 5 to 100):
+    - Start at 100 for a clean, whole, minimally processed food.
+    - Deduct 20-30 pts per Critical hazard (banned-abroad additives, synthetic petroleum dyes like Red 40/Yellow 5/6, BHA/BHT/TBHQ, Potassium Bromate, BVO, Titanium Dioxide).
+    - Deduct 12-18 pts per High-concern ingredient (High Fructose Corn Syrup, partially hydrogenated/trans fats, artificial sweeteners, sodium nitrite/nitrate, ultra-processed refined starches).
+    - Deduct 5-10 pts per Moderate-concern processing marker (refined seed oils like soybean/canola/corn oil, added sugar near the top of the list, carrageenan, synthetic emulsifiers/gums, vague "natural/artificial flavors", maltodextrin).
+    - Deduct 35 pts if an active verified FDA recall applies; deduct 25 pts if it contains a declared user allergy; deduct 15 pts for a Moderate/High medication interaction.
+    - Clamp final overall_score between 5 and 100.
+
     Rules:
     1. Use the Verified @food.chem.intel Database Matches as ground truth for hazards and regulatory status.
     2. Never fabricate or simulate FDA recalls — only report verified recalls from the provided OpenFDA list.
-    3. Identify any additional hazardous additives, allergy warnings, drug-food interactions, nutrient blockers, and clean-label brand substitutions (strictly excluding user allergies and disliked foods).
-    4. ONLY report ingredients and hazards strictly present in the provided ingredients list. NEVER invent unprinted ingredients.
+    3. Identify any additional concerning additives, refined sugars/oils, allergy warnings, drug-food interactions, nutrient blockers, genuine whole-food positives, and practical clean-label brand/food substitutions (strictly excluding user allergies and disliked foods).
+    4. Write a clear, plain-English 2-3 sentence "summary" explaining WHY it received this score (naming the key ingredients that raised or lowered the score).
+    5. ONLY report ingredients and hazards strictly present in the provided ingredients list. NEVER invent unprinted ingredients.
   `;
 
   const schema: Schema = {
@@ -349,7 +361,7 @@ export const runAnalysisAgent = async (
       { text: prompt },
       { responseMimeType: "application/json", responseSchema: schema, temperature: 0.2 },
       1,
-      'SCAN_ANALYSIS'
+      actionType
     );
 
     const aiReport = JSON.parse(response.text || "{}");

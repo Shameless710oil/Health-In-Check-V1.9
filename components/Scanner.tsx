@@ -68,13 +68,22 @@ export const compressImageDataUrl = (
       return;
     }
 
+    let settled = false;
+    const finish = (val: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(imageSrc), 4000);
+
     const img = new Image();
     img.crossOrigin = 'Anonymous';
     img.onload = () => {
       try {
         const longestEdge = Math.max(img.width || 0, img.height || 0);
         if (!longestEdge) {
-          resolve(imageSrc);
+          finish(imageSrc);
           return;
         }
         const scale = Math.min(1, maxDimension / longestEdge);
@@ -87,18 +96,18 @@ export const compressImageDataUrl = (
 
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(imageSrc);
+          finish(imageSrc);
           return;
         }
 
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
         const compressed = canvas.toDataURL('image/jpeg', quality);
-        resolve(compressed && compressed.startsWith('data:image/') ? compressed : imageSrc);
+        finish(compressed && compressed.startsWith('data:image/') ? compressed : imageSrc);
       } catch {
-        resolve(imageSrc);
+        finish(imageSrc);
       }
     };
-    img.onerror = () => resolve(imageSrc);
+    img.onerror = () => finish(imageSrc);
     img.src = imageSrc;
   });
 };
@@ -129,6 +138,20 @@ const Scanner: React.FC<ScannerProps> = ({ onScanStart, onScanComplete, onScanEr
 
   const scanForQR = (imageSrc: string): Promise<string | null> => {
     return new Promise((resolve) => {
+      if (typeof document === 'undefined' || typeof Image === 'undefined' || !window.jsQR) {
+        resolve(null);
+        return;
+      }
+
+      let settled = false;
+      const finish = (val: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      };
+      const timer = setTimeout(() => finish(null), 4000);
+
       const img = new Image();
       img.crossOrigin = "Anonymous";
       img.onload = () => {
@@ -144,16 +167,16 @@ const Scanner: React.FC<ScannerProps> = ({ onScanStart, onScanComplete, onScanEr
           try {
             const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const code = window.jsQR(imageData.data, imageData.width, imageData.height);
-            resolve(code ? code.data : null);
+            finish(code ? code.data : null);
           } catch (e) {
             console.error("QR Scan Error", e);
-            resolve(null);
+            finish(null);
           }
         } else {
-          resolve(null);
+          finish(null);
         }
       };
-      img.onerror = () => resolve(null);
+      img.onerror = () => finish(null);
       img.src = imageSrc;
     });
   };

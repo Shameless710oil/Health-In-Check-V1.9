@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { getSupabaseAdmin } from './_supabaseAdmin';
-import { evaluateUserAccess, extractBearerToken } from './_accessGate';
+import { getSupabaseAdmin } from './_supabaseAdmin.js';
+import { evaluateUserAccess, extractBearerToken } from './_accessGate.js';
 
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
