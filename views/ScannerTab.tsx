@@ -33,17 +33,19 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
       setHistory(data);
       setUserProfile(profile);
       setLoadingHistory(false);
-      await loadSafetyBulletin();
     };
     loadData();
   }, [appState]);
 
-  const loadSafetyBulletin = async () => {
-    const recalls = await fetchRealRecalls(3);
-    if (recalls && recalls.length > 0) {
-      setTopRecall(recalls[0]);
-    }
-  };
+  useEffect(() => {
+    const loadSafetyBulletin = async () => {
+      const recalls = await fetchRealRecalls(3);
+      if (recalls && recalls.length > 0) {
+        setTopRecall(recalls[0]);
+      }
+    };
+    loadSafetyBulletin();
+  }, []);
 
   const handleInitiateScanClick = async () => {
     setError(null);
@@ -59,16 +61,8 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
     setAppState(AppState.SCANNING);
   };
 
-  const handleScanStart = async () => {
-    const check = await canPerformAction('SCAN');
-    if (!check.allowed) {
-      if (onAccessBlocked) {
-        onAccessBlocked(check.reason || 'DAILY_LIMIT_REACHED', check.message, check.email);
-      } else {
-        setError(check.message || 'Daily limit reached. Upgrade for more scans.');
-      }
-      return;
-    }
+  const handleScanStart = () => {
+    setError(null);
     setAppState(AppState.PROCESSING);
   };
 

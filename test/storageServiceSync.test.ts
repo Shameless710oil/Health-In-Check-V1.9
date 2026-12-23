@@ -94,19 +94,21 @@ describe('Storage Service Local Vault, Period Queries & Data Isolation', () => {
     expect(weekLogs[0].breakfast).toBe('Almond Protein Bar');
   });
 
-  it('clearLocalUserData removes all local user buffers to prevent cross-account leakage', async () => {
+  it('clearLocalUserData removes all local user buffers and Supabase auth tokens on sign-out', async () => {
     localStorage.setItem('fci_auth_user', JSON.stringify({ username: 'Alice' }));
     localStorage.setItem('fci_scan_history', JSON.stringify([{ id: 's1' }]));
     localStorage.setItem('fci_food_log', JSON.stringify({ '2026-12-20': { breakfast: 'Eggs' } }));
     localStorage.setItem('fci_mock_session', JSON.stringify({ id: 'mock' }));
     localStorage.setItem('fci_usage_2026-12-20', JSON.stringify({ scans: 2, generations: 1 }));
+    localStorage.setItem('sb-pakdaprtlaokufychmcx-auth-token', JSON.stringify({ access_token: 'abc' }));
 
-    clearLocalUserData();
+    clearLocalUserData({ clearSupabaseAuthTokens: true });
 
     expect(localStorage.getItem('fci_auth_user')).toBeNull();
     expect(localStorage.getItem('fci_scan_history')).toBeNull();
     expect(localStorage.getItem('fci_food_log')).toBeNull();
     expect(localStorage.getItem('fci_mock_session')).toBeNull();
     expect(localStorage.getItem('fci_usage_2026-12-20')).toBeNull();
+    expect(localStorage.getItem('sb-pakdaprtlaokufychmcx-auth-token')).toBeNull();
   });
 });

@@ -173,7 +173,31 @@ function enforcePassExpiry(profile: UserProfile): { profile: UserProfile; expire
   return { profile, expired: false };
 }
 
-export const getUserProfile = async (): Promise<UserProfile> => {
+const CLOUD_CACHE_TTL_MS = 30_000;
+let cachedCloudProfile: { userId: string; profile: UserProfile; fetchedAt: number } | null = null;
+let cachedCloudHistory: { userId: string; entries: HistoryEntry[]; fetchedAt: number } | null = null;
+const cachedCloudFoodLogs = new Map<string, { log: DailyFoodLog; fetchedAt: number }>();
+
+export function invalidateStorageCaches(): void {
+  cachedCloudProfile = null;
+  cachedCloudHistory = null;
+  cachedCloudFoodLogs.clear();
+}
+
+async function getFastSessionUser(): Promise<{ id: string; email?: string | null } | null> {
+  if (!isSupabaseConfigured || localStorage.getItem(MOCK_SESSION_KEY)) return null;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user?.id) {
+      return session.user;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise<UserProfile> => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
   if (mockSession) {
     const user = JSON.parse(mockSession);
@@ -186,8 +210,18 @@ export const getUserProfile = async (): Promise<UserProfile> => {
 
   if (isSupabaseConfigured) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getFastSessionUser();
       if (user) {
+        const now = Date.now();
+        if (
+          !opts?.forceRefresh &&
+          cachedCloudProfile &&
+          cachedCloudProfile.userId === user.id &&
+          now - cachedCloudProfile.fetchedAt < CLOUD_CACHE_TTL_MS
+        ) {
+          return cachedCloudProfile.profile;
+        }
+
         const { data, error } = await supabase
           .from('profiles')
           .select('*')
@@ -197,6 +231,7 @@ export const getUserProfile = async (): Promise<UserProfile> => {
         if (data && !error) {
           const mapped = rowToUserProfile(data as Record<string, any>);
           const checked = enforcePassExpiry(mapped);
+          cachedCloudProfile = { userId: user.id, profile: checked.profile, fetchedAt: now };
           return checked.profile;
         }
       }
@@ -221,7 +256,7 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
 
   if (!mockSession && isSupabaseConfigured) {
-    const { data: { user } } = await supabase.auth.getUser();
+    const user = await getFastSessionUser();
     if (user) {
       const patch = userProfileToDbPatch(profile);
       const { error } = await supabase
@@ -232,6 +267,11 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
         console.warn('Cloud profile save failed', error);
         throw new Error(error.message || 'Unable to save profile to cloud.');
       }
+      cachedCloudProfile = {
+        userId: user.id,
+        profile: { ...profile, email: profile.email || user.email || '' },
+        fetchedAt: Date.now()
+      };
     }
   }
 
@@ -241,11 +281,21 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
   }
 };
 
-export const getHistory = async (): Promise<HistoryEntry[]> => {
+export const getHistory = async (opts?: { forceRefresh?: boolean }): Promise<HistoryEntry[]> => {
   if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getFastSessionUser();
       if (user) {
+        const now = Date.now();
+        if (
+          !opts?.forceRefresh &&
+          cachedCloudHistory &&
+          cachedCloudHistory.userId === user.id &&
+          now - cachedCloudHistory.fetchedAt < CLOUD_CACHE_TTL_MS
+        ) {
+          return cachedCloudHistory.entries;
+        }
+
         const { data, error } = await supabase
           .from('scan_history')
           .select('id, client_scan_id, product_name, overall_score, report_json, created_at')
@@ -254,7 +304,9 @@ export const getHistory = async (): Promise<HistoryEntry[]> => {
           .limit(MAX_HISTORY);
 
         if (data && !error) {
-          return data.map((row) => rowToHistoryEntry(row as Record<string, any>));
+          const entries = data.map((row) => rowToHistoryEntry(row as Record<string, any>));
+          cachedCloudHistory = { userId: user.id, entries, fetchedAt: now };
+          return entries;
         }
         if (error) console.warn('Cloud history fetch failed', error);
       }
@@ -278,7 +330,7 @@ export const saveReport = async (report: AnalysisReport): Promise<void> => {
   let savedToCloud = false;
   if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getFastSessionUser();
       if (user) {
         const { error } = await supabase.from('scan_history').upsert(
           {
@@ -295,6 +347,7 @@ export const saveReport = async (report: AnalysisReport): Promise<void> => {
           console.warn('Cloud scan save failed', error);
         } else {
           savedToCloud = true;
+          cachedCloudHistory = null;
         }
       }
     } catch (e) {
@@ -312,8 +365,15 @@ export const saveReport = async (report: AnalysisReport): Promise<void> => {
 export const getFoodLog = async (date: string): Promise<DailyFoodLog> => {
   if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getFastSessionUser();
       if (user) {
+        const cacheKey = `${user.id}:${date}`;
+        const cached = cachedCloudFoodLogs.get(cacheKey);
+        const now = Date.now();
+        if (cached && now - cached.fetchedAt < CLOUD_CACHE_TTL_MS) {
+          return cached.log;
+        }
+
         const { data, error } = await supabase
           .from('food_logs')
           .select('log_date, content')
@@ -322,7 +382,14 @@ export const getFoodLog = async (date: string): Promise<DailyFoodLog> => {
           .maybeSingle();
 
         if (data && !error) {
-          return rowToDailyFoodLog(data as Record<string, any>, date);
+          const mapped = rowToDailyFoodLog(data as Record<string, any>, date);
+          cachedCloudFoodLogs.set(cacheKey, { log: mapped, fetchedAt: now });
+          return mapped;
+        }
+        if (!error && !data) {
+          const empty: DailyFoodLog = { date, breakfast: '', lunch: '', dinner: '', snack: '', waterIntake: 0 };
+          cachedCloudFoodLogs.set(cacheKey, { log: empty, fetchedAt: now });
+          return empty;
         }
       }
     } catch (e) {
@@ -338,7 +405,7 @@ export const saveFoodLog = async (log: DailyFoodLog): Promise<void> => {
   let savedToCloud = false;
   if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getFastSessionUser();
       if (user) {
         const { error } = await supabase.from('food_logs').upsert(
           {
@@ -352,6 +419,7 @@ export const saveFoodLog = async (log: DailyFoodLog): Promise<void> => {
           console.warn('Cloud food log save failed', error);
         } else {
           savedToCloud = true;
+          cachedCloudFoodLogs.set(`${user.id}:${log.date}`, { log, fetchedAt: Date.now() });
         }
       }
     } catch (e) {
@@ -372,7 +440,7 @@ export const getLogsForPeriod = async (startDate: Date, endDate: Date): Promise<
 
   if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getFastSessionUser();
       if (user) {
         const { data, error } = await supabase
           .from('food_logs')
@@ -416,14 +484,20 @@ let inFlightGuestSync: Promise<void> | null = null;
 
 export const syncGuestDataToCloud = async (): Promise<void> => {
   if (!isSupabaseConfigured || localStorage.getItem(MOCK_SESSION_KEY)) return;
+
+  // Fast exit: avoid network queries when there is no local guest data waiting to migrate
+  const storedProfileRaw = localStorage.getItem(AUTH_KEY);
+  const storedHistoryRaw = localStorage.getItem(STORAGE_KEY);
+  const storedLogsRaw = localStorage.getItem(FOOD_LOG_KEY);
+  if (!storedProfileRaw && !storedHistoryRaw && !storedLogsRaw) return;
+
   if (inFlightGuestSync) return inFlightGuestSync;
 
   inFlightGuestSync = (async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getFastSessionUser();
       if (!user) return;
 
-      const storedProfileRaw = localStorage.getItem(AUTH_KEY);
       if (storedProfileRaw) {
         const localProfile = { ...DEFAULT_PROFILE, ...JSON.parse(storedProfileRaw) } as UserProfile;
         const { data: cloudRow } = await supabase
@@ -485,11 +559,12 @@ export const syncGuestDataToCloud = async (): Promise<void> => {
           if (changed) {
             const { error } = await supabase.from('profiles').update(userProfileToDbPatch(merged)).eq('id', user.id);
             if (error) console.warn('Guest profile merge failed', error);
+            else cachedCloudProfile = null;
           }
+          localStorage.removeItem(AUTH_KEY);
         }
       }
 
-      const storedHistoryRaw = localStorage.getItem(STORAGE_KEY);
       if (storedHistoryRaw) {
         const localHistory = JSON.parse(storedHistoryRaw) as HistoryEntry[];
         if (Array.isArray(localHistory) && localHistory.length > 0) {
@@ -517,12 +592,12 @@ export const syncGuestDataToCloud = async (): Promise<void> => {
               console.warn('Guest scan history sync failed', error);
             } else {
               localStorage.removeItem(STORAGE_KEY);
+              cachedCloudHistory = null;
             }
           }
         }
       }
 
-      const storedLogsRaw = localStorage.getItem(FOOD_LOG_KEY);
       if (storedLogsRaw) {
         const localLogsMap = JSON.parse(storedLogsRaw) as Record<string, DailyFoodLog>;
         const localDates = Object.keys(localLogsMap || {});
@@ -551,6 +626,7 @@ export const syncGuestDataToCloud = async (): Promise<void> => {
                 console.warn('Guest food logs sync failed', error);
               } else {
                 localStorage.removeItem(FOOD_LOG_KEY);
+                cachedCloudFoodLogs.clear();
               }
             } else {
               localStorage.removeItem(FOOD_LOG_KEY);
@@ -568,7 +644,8 @@ export const syncGuestDataToCloud = async (): Promise<void> => {
   return inFlightGuestSync;
 };
 
-export const clearLocalUserData = (): void => {
+export const clearLocalUserData = (opts?: { clearSupabaseAuthTokens?: boolean }): void => {
+  invalidateStorageCaches();
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(AUTH_KEY);
   localStorage.removeItem(FOOD_LOG_KEY);
@@ -577,7 +654,12 @@ export const clearLocalUserData = (): void => {
   const keysToDelete: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith(`${AUTH_KEY}_`) || key.startsWith(USAGE_KEY_PREFIX))) {
+    if (!key) continue;
+    if (
+      key.startsWith(`${AUTH_KEY}_`) ||
+      key.startsWith(USAGE_KEY_PREFIX) ||
+      (opts?.clearSupabaseAuthTokens && /^sb-[a-z0-9_-]+-auth-token/i.test(key))
+    ) {
       keysToDelete.push(key);
     }
   }

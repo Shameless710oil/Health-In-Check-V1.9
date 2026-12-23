@@ -88,12 +88,16 @@ export const loginUser = async (
 };
 
 export const logoutUser = async () => {
+  invalidateBetaAccessCache();
   if (isSupabaseConfigured) {
     try {
-      await supabase.auth.signOut();
-    } catch (e) {}
+      await Promise.race([
+        supabase.auth.signOut({ scope: 'local' }),
+        new Promise((resolve) => setTimeout(resolve, 1500))
+      ]);
+    } catch (_) {}
   }
-  clearLocalUserData();
+  clearLocalUserData({ clearSupabaseAuthTokens: true });
 };
 
 export const deleteCurrentAccount = async (fetchFn?: typeof fetch): Promise<void> => {
@@ -182,7 +186,14 @@ export const getAccessToken = async (): Promise<string | null> => {
   }
 };
 
-export const checkBetaAccess = async (): Promise<BetaAccessStatus> => {
+const BETA_ACCESS_CACHE_TTL_MS = 15_000;
+let cachedBetaAccess: { token: string; status: BetaAccessStatus; fetchedAt: number } | null = null;
+
+export const invalidateBetaAccessCache = (): void => {
+  cachedBetaAccess = null;
+};
+
+export const checkBetaAccess = async (opts?: { forceRefresh?: boolean }): Promise<BetaAccessStatus> => {
   if (!isSupabaseConfigured || hasLocalSandboxSession()) {
     return {
       configured: false,
@@ -199,6 +210,7 @@ export const checkBetaAccess = async (): Promise<BetaAccessStatus> => {
 
   const token = await getAccessToken();
   if (!token) {
+    cachedBetaAccess = null;
     return {
       configured: true,
       allowed: false,
@@ -210,6 +222,17 @@ export const checkBetaAccess = async (): Promise<BetaAccessStatus> => {
       betaGateEnabled: true,
       betaApproved: false
     };
+  }
+
+  const now = Date.now();
+  if (
+    !opts?.forceRefresh &&
+    cachedBetaAccess &&
+    cachedBetaAccess.token === token &&
+    cachedBetaAccess.status.allowed &&
+    now - cachedBetaAccess.fetchedAt < BETA_ACCESS_CACHE_TTL_MS
+  ) {
+    return cachedBetaAccess.status;
   }
 
   const response = await fetch('/api/beta-access', {
@@ -235,7 +258,7 @@ export const checkBetaAccess = async (): Promise<BetaAccessStatus> => {
   }
 
   const data = await response.json();
-  return {
+  const status: BetaAccessStatus = {
     configured: Boolean(data.configured),
     allowed: Boolean(data.allowed),
     code: (data.code as AccessBlockReason) || null,
@@ -247,6 +270,13 @@ export const checkBetaAccess = async (): Promise<BetaAccessStatus> => {
     betaApproved: Boolean(data.betaApproved),
     usage: data.usage
   };
+
+  if (status.allowed) {
+    cachedBetaAccess = { token, status, fetchedAt: now };
+  } else {
+    cachedBetaAccess = null;
+  }
+  return status;
 };
 
 export const redeemBetaCode = async (code: string): Promise<{ ok: boolean }> => {
@@ -269,6 +299,7 @@ export const redeemBetaCode = async (code: string): Promise<{ ok: boolean }> => 
     throw new Error(data.error || 'Invalid beta access code.');
   }
 
+  invalidateBetaAccessCache();
   return { ok: true };
 };
 
@@ -278,8 +309,8 @@ export const getCurrentUser = async () => {
 
   if (!isSupabaseConfigured) return null;
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    return user;
+    const { data: { session } } = await supabase.auth.getSession();
+    return session?.user || null;
   } catch (e) {
     return null;
   }
@@ -304,7 +335,8 @@ export const getUsageStats = async (): Promise<UsageStats> => {
 
   if (isSupabaseConfigured && !hasLocalSandboxSession()) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (user) {
         const { data, error } = await supabase
           .from('daily_usage')
@@ -425,8 +457,9 @@ export const canPerformAction = async (
 
 export const incrementUsage = async (action: 'SCAN' | 'GENERATE') => {
   // When Supabase is configured, api/generate.ts atomically increments Postgres daily_usage server-side.
-  // Avoid double-incrementing from the client!
+  // Invalidate cached quota count so the next action reflects updated server usage.
   if (isSupabaseConfigured && !hasLocalSandboxSession()) {
+    invalidateBetaAccessCache();
     return;
   }
 

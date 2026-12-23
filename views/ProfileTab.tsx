@@ -3,7 +3,7 @@ import { z } from 'zod';
 import DOMPurify from 'dompurify';
 import { UserProfile, HealthGoal } from '../types';
 import { getUserProfile, saveUserProfile } from '../services/storageService';
-import { logoutUser, deleteCurrentAccount } from '../services/authService';
+import { deleteCurrentAccount } from '../services/authService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import {
   COMMON_ALLERGENS,
@@ -44,7 +44,7 @@ const ACTIVITY_LEVELS = ['Sedentary', 'Lightly Active', 'Moderately Active', 'Ve
 
 interface ProfileTabProps {
   onShowSubscription: () => void;
-  onLogout: () => void;
+  onLogout: () => void | Promise<void>;
   onRequestAuth?: () => void;
 }
 
@@ -53,6 +53,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
   const [saved, setSaved] = useState(false);
   const [savedSummary, setSavedSummary] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [showLegal, setShowLegal] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -479,9 +480,16 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
     }
   };
 
-  const handleLogout = () => {
-    logoutUser();
-    onLogout();
+  const handleLogout = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    dirtyRef.current = false;
+    latestValidProfileRef.current = null;
+    try {
+      await onLogout();
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   const handleConfirmDeleteAccount = async () => {
@@ -587,8 +595,14 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
                 </div>
               )
             ) : (
-              <button onClick={handleLogout} className="flex items-center gap-2 text-red-400 text-xs font-bold hover:text-red-300">
-                <LogOut className="w-3 h-3" /> Sign Out
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={signingOut}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 text-xs font-bold transition-colors disabled:opacity-60"
+              >
+                {signingOut ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
+                {signingOut ? 'Signing out...' : 'Sign Out'}
               </button>
             )}
           </div>

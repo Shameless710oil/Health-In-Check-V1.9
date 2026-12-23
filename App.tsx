@@ -15,8 +15,8 @@ import AccessGateModal from './components/AccessGateModal';
 import AdBanner from './components/AdBanner';
 import TelemetryConsole from './telemetry/TelemetryConsole';
 import { useTelemetry } from './telemetry/TelemetryProvider';
-import { logoutUser, AccessBlockReason } from './services/authService';
-import { getUserProfile, syncGuestDataToCloud } from './services/storageService';
+import { logoutUser, invalidateBetaAccessCache, AccessBlockReason } from './services/authService';
+import { getUserProfile, syncGuestDataToCloud, invalidateStorageCaches } from './services/storageService';
 import { verifyCheckoutReturnFromUrl } from './services/paymentService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 
@@ -81,13 +81,18 @@ const App: React.FC = () => {
     if (!isSupabaseConfigured) return;
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event) => {
       if (event === 'SIGNED_IN') {
+        invalidateStorageCaches();
+        invalidateBetaAccessCache();
         await syncGuestDataToCloud();
-        const refreshed = await getUserProfile();
+        const refreshed = await getUserProfile({ forceRefresh: true });
         setUserProfile(refreshed);
         setAccessGate(null);
       } else if (event === 'SIGNED_OUT') {
-        const guestProfile = await getUserProfile();
+        invalidateStorageCaches();
+        invalidateBetaAccessCache();
+        const guestProfile = await getUserProfile({ forceRefresh: true });
         setUserProfile(guestProfile);
+        setAccessGate(null);
       }
     });
     return () => {
@@ -96,8 +101,10 @@ const App: React.FC = () => {
   }, []);
 
   const handleAuthSuccess = async () => {
+    invalidateStorageCaches();
+    invalidateBetaAccessCache();
     await syncGuestDataToCloud();
-    const profile = await getUserProfile();
+    const profile = await getUserProfile({ forceRefresh: true });
     setUserProfile(profile);
     setAccessGate(null);
     setAppState(AppState.LANDING);
@@ -107,8 +114,9 @@ const App: React.FC = () => {
   const handleLogout = async () => {
     await logoutUser();
     log('INFO', 'User logged out — returning to Guest Mode');
-    const guestProfile = await getUserProfile();
+    const guestProfile = await getUserProfile({ forceRefresh: true });
     setUserProfile(guestProfile);
+    setAccessGate(null);
     setAppState(AppState.LANDING);
     setCurrentTab(AppTab.SCANNER);
   };
@@ -251,6 +259,15 @@ const App: React.FC = () => {
               <span className="text-[10px] font-bold text-teal-200 border border-teal-400/35 px-2 py-1 rounded-full bg-teal-400/10 whitespace-nowrap">
                 LOCAL VAULT
               </span>
+            )}
+            {isSupabaseConfigured && !userProfile?.email && (
+              <button
+                type="button"
+                onClick={() => setAppState(AppState.AUTH)}
+                className="text-[10px] font-black uppercase tracking-wider bg-emerald-700 hover:bg-emerald-600 text-white px-2.5 py-1 rounded-full border border-emerald-400/30 transition-colors whitespace-nowrap"
+              >
+                Sign In
+              </button>
             )}
             {userProfile?.tier && userProfile.tier !== 'FREE' && (
               <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white px-2.5 py-1 rounded-full border border-white/20 whitespace-nowrap">
