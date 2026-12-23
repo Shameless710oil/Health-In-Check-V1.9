@@ -184,12 +184,30 @@ export function invalidateStorageCaches(): void {
   cachedCloudFoodLogs.clear();
 }
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      })
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function getFastSessionUser(): Promise<{ id: string; email?: string | null } | null> {
   if (!isSupabaseConfigured || localStorage.getItem(MOCK_SESSION_KEY)) return null;
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user?.id) {
-      return session.user;
+    const res = await withTimeout(
+      supabase.auth.getSession(),
+      3500,
+      { data: { session: null }, error: null } as any
+    );
+    if (res?.data?.session?.user?.id) {
+      return res.data.session.user;
     }
     return null;
   } catch {
@@ -200,12 +218,14 @@ async function getFastSessionUser(): Promise<{ id: string; email?: string | null
 export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise<UserProfile> => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
   if (mockSession) {
-    const user = JSON.parse(mockSession);
-    if (user.email === 'admin@health.ai' || user.email === 'admin@test.com') {
-      const stored = localStorage.getItem(`${AUTH_KEY}_${user.email}`);
-      if (stored) return JSON.parse(stored);
-      return { ...ADMIN_PROFILE, email: user.email };
-    }
+    try {
+      const user = JSON.parse(mockSession);
+      if (user.email === 'admin@health.ai' || user.email === 'admin@test.com') {
+        const stored = localStorage.getItem(`${AUTH_KEY}_${user.email}`);
+        if (stored) return JSON.parse(stored);
+        return { ...ADMIN_PROFILE, email: user.email };
+      }
+    } catch (_) {}
   }
 
   if (isSupabaseConfigured) {
@@ -222,14 +242,20 @@ export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise
           return cachedCloudProfile.profile;
         }
 
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', user.id)
-          .maybeSingle();
+        const profileRes = await withTimeout(
+          Promise.resolve(
+            supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', user.id)
+              .maybeSingle()
+          ),
+          4000,
+          { data: null, error: new Error('Profile fetch timed out') } as any
+        );
 
-        if (data && !error) {
-          const mapped = rowToUserProfile(data as Record<string, any>);
+        if (profileRes?.data && !profileRes?.error) {
+          const mapped = rowToUserProfile(profileRes.data as Record<string, any>);
           const checked = enforcePassExpiry(mapped);
           cachedCloudProfile = { userId: user.id, profile: checked.profile, fetchedAt: now };
           return checked.profile;
@@ -240,8 +266,15 @@ export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise
     }
   }
 
-  const stored = localStorage.getItem(AUTH_KEY);
-  const parsed: UserProfile = stored ? { ...DEFAULT_PROFILE, ...JSON.parse(stored) } : { ...DEFAULT_PROFILE };
+  let parsed: UserProfile = { ...DEFAULT_PROFILE };
+  try {
+    const stored = localStorage.getItem(AUTH_KEY);
+    if (stored) {
+      parsed = { ...DEFAULT_PROFILE, ...JSON.parse(stored) };
+    }
+  } catch (e) {
+    console.warn('Corrupted local profile cache reset', e);
+  }
   const checked = enforcePassExpiry(parsed);
   if (checked.expired) {
     localStorage.setItem(AUTH_KEY, JSON.stringify(checked.profile));

@@ -46,10 +46,30 @@ interface ProfileTabProps {
   onShowSubscription: () => void;
   onLogout: () => void | Promise<void>;
   onRequestAuth?: () => void;
+  initialProfile?: UserProfile | null;
 }
 
-const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, onRequestAuth }) => {
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+const FALLBACK_GUEST_PROFILE: UserProfile = {
+  email: '',
+  username: 'Guest',
+  tier: 'FREE' as any,
+  age: '',
+  weight: '',
+  height: '',
+  allergies: '',
+  medications: '',
+  dislikedFoods: '',
+  activityLevel: 'Moderately Active',
+  goal: 'General Health'
+};
+
+const ProfileTab: React.FC<ProfileTabProps> = ({
+  onShowSubscription,
+  onLogout,
+  onRequestAuth,
+  initialProfile
+}) => {
+  const [profile, setProfile] = useState<UserProfile | null>(initialProfile ?? null);
   const [saved, setSaved] = useState(false);
   const [savedSummary, setSavedSummary] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -62,16 +82,20 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [allergyItems, setAllergyItems] = useState<string[]>([]);
-  const [noAllergies, setNoAllergies] = useState(false);
+  const initialAllergies = parseProfileItemList(initialProfile?.allergies);
+  const initialMeds = parseProfileItemList(initialProfile?.medications);
+  const initialDislikes = parseProfileItemList(initialProfile?.dislikedFoods);
+
+  const [allergyItems, setAllergyItems] = useState<string[]>(initialAllergies.items);
+  const [noAllergies, setNoAllergies] = useState<boolean>(initialAllergies.isNone);
   const [allergyDraft, setAllergyDraft] = useState('');
 
-  const [medicationItems, setMedicationItems] = useState<string[]>([]);
-  const [noMedications, setNoMedications] = useState(false);
+  const [medicationItems, setMedicationItems] = useState<string[]>(initialMeds.items);
+  const [noMedications, setNoMedications] = useState<boolean>(initialMeds.isNone);
   const [medicationDraft, setMedicationDraft] = useState('');
 
-  const [dislikedItems, setDislikedItems] = useState<string[]>([]);
-  const [noDislikes, setNoDislikes] = useState(false);
+  const [dislikedItems, setDislikedItems] = useState<string[]>(initialDislikes.items);
+  const [noDislikes, setNoDislikes] = useState<boolean>(initialDislikes.isNone);
   const [dislikedDraft, setDislikedDraft] = useState('');
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
 
@@ -79,22 +103,34 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ onShowSubscription, onLogout, o
   const latestValidProfileRef = useRef<UserProfile | null>(null);
 
   useEffect(() => {
+    let active = true;
     const loadProfile = async () => {
-      const p = await getUserProfile();
-      setProfile(p);
-      const parsedAllergies = parseProfileItemList(p.allergies);
-      setAllergyItems(parsedAllergies.items);
-      setNoAllergies(parsedAllergies.isNone);
+      try {
+        const p = await getUserProfile();
+        if (!active || dirtyRef.current) return;
+        setProfile(p);
+        const parsedAllergies = parseProfileItemList(p.allergies);
+        setAllergyItems(parsedAllergies.items);
+        setNoAllergies(parsedAllergies.isNone);
 
-      const parsedMeds = parseProfileItemList(p.medications);
-      setMedicationItems(parsedMeds.items);
-      setNoMedications(parsedMeds.isNone);
+        const parsedMeds = parseProfileItemList(p.medications);
+        setMedicationItems(parsedMeds.items);
+        setNoMedications(parsedMeds.isNone);
 
-      const parsedDislikes = parseProfileItemList(p.dislikedFoods);
-      setDislikedItems(parsedDislikes.items);
-      setNoDislikes(parsedDislikes.isNone);
+        const parsedDislikes = parseProfileItemList(p.dislikedFoods);
+        setDislikedItems(parsedDislikes.items);
+        setNoDislikes(parsedDislikes.isNone);
+      } catch (err) {
+        console.warn('ProfileTab loadProfile fallback triggered:', err);
+        if (active) {
+          setProfile((prev) => prev ?? FALLBACK_GUEST_PROFILE);
+        }
+      }
     };
     loadProfile();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {

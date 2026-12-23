@@ -202,6 +202,7 @@ const App: React.FC = () => {
       case AppTab.PROFILE:
         return (
           <ProfileTab
+            initialProfile={userProfile}
             onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)}
             onLogout={handleLogout}
             onRequestAuth={() => setAppState(AppState.AUTH)}
