@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AppState, AnalysisReport, HistoryEntry, RecallFeedItem, UserProfile } from '../types';
 import Scanner from '../components/Scanner';
 import Report from '../components/Report';
@@ -9,14 +9,68 @@ import { fetchRealRecalls } from '../services/recallService';
 import { getHistory, saveReport, getUserProfile } from '../services/storageService';
 import { canPerformAction, incrementUsage, AccessBlockReason } from '../services/authService';
 import { getFriendlyFirstName, parseProfileItemList } from '../services/profileHelpers';
-import { FlaskConical, History, Clock, ArrowRight, Lock, Info, Siren, ChevronRight, Cloud, Sparkles, ShieldCheck } from 'lucide-react';
+import { computePantryInsights, PantryGrade } from '../services/insightsEngine';
+import {
+  FlaskConical,
+  Siren,
+  ChevronRight,
+  Cloud,
+  Sparkles,
+  ShieldCheck,
+  Flame,
+  CheckCircle2,
+  AlertTriangle,
+  Scale,
+} from 'lucide-react';
 
 interface ScannerTabProps {
   onShowSubscription: () => void;
   onAccessBlocked?: (reason: AccessBlockReason, message?: string, email?: string | null) => void;
+  onOpenCompare?: (history: HistoryEntry[]) => void;
 }
 
-const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlocked }) => {
+const extractBarcodeMetadata = (
+  detectedQrData: string | null
+): { barcode?: string; nova_group?: 1 | 2 | 3 | 4 } => {
+  if (!detectedQrData) return {};
+  try {
+    const parsed = JSON.parse(detectedQrData);
+    if (!parsed || typeof parsed !== 'object') return {};
+
+    const metadata: { barcode?: string; nova_group?: 1 | 2 | 3 | 4 } = {};
+    if (typeof parsed.barcode === 'string' && parsed.barcode.trim()) {
+      metadata.barcode = parsed.barcode.trim();
+    }
+    const rawNova = parsed.novaGroup ?? parsed.nova_group;
+    if (rawNova === 1 || rawNova === 2 || rawNova === 3 || rawNova === 4) {
+      metadata.nova_group = rawNova;
+    }
+    return metadata;
+  } catch {
+    return {};
+  }
+};
+
+const getGradeBadgeStyle = (grade: PantryGrade | null): string => {
+  switch (grade) {
+    case 'A':
+    case 'B':
+      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+    case 'C':
+      return 'bg-amber-500/15 text-amber-300 border-amber-500/40';
+    case 'D':
+    case 'F':
+      return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
+    default:
+      return 'bg-white/10 text-slate-300 border-white/15';
+  }
+};
+
+const ScannerTab: React.FC<ScannerTabProps> = ({
+  onShowSubscription,
+  onAccessBlocked,
+  onOpenCompare,
+}) => {
   const [appState, setAppState] = useState<AppState>(AppState.LANDING);
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +80,8 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
   const [topRecall, setTopRecall] = useState<RecallFeedItem | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [processingStep, setProcessingStep] = useState<string>('Reading printed ingredients from label...');
+
+  const pantryInsights = useMemo(() => computePantryInsights(history), [history]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -71,6 +127,8 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
 
   const handleScanComplete = async (imageBase64: string, detectedQrData: string | null) => {
     try {
+      const barcodeMetadata = extractBarcodeMetadata(detectedQrData);
+
       setProcessingStep(
         imageBase64
           ? 'Step 1 of 2 · Reading printed ingredients from label...'
@@ -92,10 +150,16 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
         ocrResult.usedOcr ? 'SCAN_ANALYSIS' : 'SCAN'
       );
 
+      const enrichedReport: AnalysisReport = {
+        ...analysisReport,
+        ...(barcodeMetadata.barcode ? { barcode: barcodeMetadata.barcode } : {}),
+        ...(barcodeMetadata.nova_group ? { nova_group: barcodeMetadata.nova_group } : {}),
+      };
+
       // Show report immediately while persisting to cloud history in background
-      setReport(analysisReport);
+      setReport(enrichedReport);
       setAppState(AppState.REPORT);
-      saveReport(analysisReport).catch((e) => console.warn('Background saveReport failed:', e));
+      saveReport(enrichedReport).catch((e) => console.warn('Background saveReport failed:', e));
       incrementUsage('SCAN');
     } catch (err: any) {
       if (
@@ -211,11 +275,108 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
               </button>
             </div>
             
+            {history.length > 0 && (
+              <section
+                aria-label="Pantry Health Snapshot"
+                className="w-full max-w-md mb-8 rounded-[2rem] glass border border-white/10 p-5 shadow-xl space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xs font-black text-emerald-300 uppercase tracking-[0.2em]">
+                      Pantry Health Snapshot
+                    </h2>
+                    <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
+                      {pantryInsights.totalScans}{' '}
+                      {pantryInsights.totalScans === 1 ? 'product scanned' : 'products scanned'}
+                    </p>
+                  </div>
+                  {pantryInsights.activeStreakDays >= 1 && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-black tracking-wide">
+                      <Flame className="w-3.5 h-3.5 text-amber-400" />
+                      <span>
+                        {pantryInsights.activeStreakDays}-day streak
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">
+                        Pantry Score
+                      </div>
+                      <div className="text-2xl font-black text-white leading-tight mt-1">
+                        {pantryInsights.averageScore ?? '—'}
+                        <span className="text-[11px] text-slate-500 font-bold ml-1">/100</span>
+                      </div>
+                    </div>
+                    {pantryInsights.grade && (
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center text-lg font-black ${getGradeBadgeStyle(
+                          pantryInsights.grade
+                        )}`}
+                        aria-label={`Grade ${pantryInsights.grade}`}
+                      >
+                        {pantryInsights.grade}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex flex-col justify-between">
+                    <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Clean Picks</span>
+                    </div>
+                    <div className="flex items-baseline gap-1.5 mt-1">
+                      <span className="text-2xl font-black text-emerald-300 leading-tight">
+                        {pantryInsights.cleanPicksCount}
+                      </span>
+                      <span className="text-[11px] text-slate-400 font-semibold">
+                        items 80+
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {pantryInsights.topRecurringHazards.length > 0 && (
+                  <div className="pt-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400 mb-2">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Top Recurring Watchouts</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {pantryInsights.topRecurringHazards.map((hazard) => (
+                        <span
+                          key={hazard.name}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-200 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-full"
+                        >
+                          <span>{hazard.name}</span>
+                          <span className="text-amber-400 font-black">×{hazard.count}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {history.length >= 2 && onOpenCompare && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCompare(history)}
+                    className="w-full mt-1 py-3 px-4 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 font-black text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                  >
+                    <Scale className="w-4 h-4 text-emerald-400" />
+                    <span>Compare 2 Products</span>
+                  </button>
+                )}
+              </section>
+            )}
+
             <div className="w-full max-w-md">
               <div className="flex items-center justify-between mb-6 px-3">
                 <div className="flex items-center gap-3">
                   <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]"></div>
-                  <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-[0.3em]">Neural History</h3>
+                  <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-[0.3em]">Your Scan History</h3>
                 </div>
                 {!loadingHistory && (
                   <div className="flex items-center gap-2 text-[10px] text-emerald-500 font-black uppercase tracking-widest bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
@@ -229,8 +390,8 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
                   {[1,2].map(i => <div key={i} className="h-24 bg-white/5 border border-white/10 rounded-3xl w-full animate-pulse"></div>)}
                 </div>
               ) : history.length === 0 ? (
-                <div className="p-12 rounded-[2.5rem] border border-white/5 bg-white/[0.02] text-center text-slate-600 text-xs font-black uppercase tracking-[0.4em] italic">
-                  Registry Void
+                <div className="p-10 rounded-[2.5rem] border border-white/5 bg-white/[0.02] text-center text-slate-400 text-xs font-semibold leading-relaxed">
+                  No scans yet — scan your first label to start your Pantry Health Score
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -255,7 +416,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
       case AppState.SCANNING:
         return (
           <div className="pt-8 px-6 pb-24 animate-fade-in">
-            <div className="mb-10"><button onClick={() => setAppState(AppState.LANDING)} className="text-slate-500 text-[11px] font-black uppercase tracking-[0.4em] hover:text-white transition-colors">← Abort Search</button></div>
+            <div className="mb-10"><button onClick={() => setAppState(AppState.LANDING)} className="text-slate-400 text-xs font-bold tracking-wide hover:text-white transition-colors">← Back</button></div>
             <Scanner onScanStart={handleScanStart} onScanComplete={handleScanComplete} onScanError={(msg) => setError(msg)} />
             {error && <div className="mt-10 p-6 glass border-red-500/40 text-red-300 rounded-[2rem] text-xs font-black text-center uppercase tracking-widest leading-loose animate-pulse">{error}</div>}
           </div>
