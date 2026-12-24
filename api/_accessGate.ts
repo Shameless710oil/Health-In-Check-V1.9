@@ -79,8 +79,9 @@ export async function evaluateUserAccess(
 
   const userId = userData.user.id;
   const userEmail = String(userData.user.email || '').trim().toLowerCase();
+  const today = getTodayUtcDate();
 
-  const [profileRes, settingsRes] = await Promise.all([
+  const [profileRes, settingsRes, usageRes, allowRes] = await Promise.all([
     supabaseAdmin
       .from('profiles')
       .select('email, tier, tier_expires_at, access_enabled, beta_approved')
@@ -90,16 +91,32 @@ export async function evaluateUserAccess(
       .from('app_access_settings')
       .select('beta_gate_enabled, beta_access_code')
       .eq('id', 1)
-      .maybeSingle()
+      .maybeSingle(),
+    supabaseAdmin
+      .from('daily_usage')
+      .select('scans_count, generations_count')
+      .eq('user_id', userId)
+      .eq('usage_date', today)
+      .maybeSingle(),
+    userEmail
+      ? supabaseAdmin
+          .from('beta_testers')
+          .select('id, enabled')
+          .eq('email', userEmail)
+          .eq('enabled', true)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null })
   ]);
 
   const profileRow: any = profileRes.data || {};
   const settingsRow: any = settingsRes.data || {};
+  const usageRow: any = usageRes.data || null;
+  const allowRow: any = allowRes.data || null;
 
   const effectiveTier = resolveEffectiveTier(profileRow.tier, profileRow.tier_expires_at);
   const accessEnabled = profileRow.access_enabled !== false;
   const betaGateEnabled = settingsRow.beta_gate_enabled === true;
-  let betaApproved = profileRow.beta_approved === true;
+  let betaApproved = profileRow.beta_approved === true || Boolean(allowRow);
 
   // Check manual per-user cutoff switch first
   if (!accessEnabled) {
@@ -120,42 +137,19 @@ export async function evaluateUserAccess(
   // Check Closed Beta gate (paid tiers bypass beta gate automatically)
   const isPaidTier = effectiveTier === 'STANDARD' || effectiveTier === 'PASS' || effectiveTier === 'ULTRA';
   if (betaGateEnabled && !isPaidTier && !betaApproved) {
-    if (userEmail) {
-      const { data: allowRow } = await supabaseAdmin
-        .from('beta_testers')
-        .select('id, enabled')
-        .eq('email', userEmail)
-        .eq('enabled', true)
-        .maybeSingle();
-
-      if (allowRow) {
-        betaApproved = true;
-      }
-    }
-
-    if (!betaApproved) {
-      return {
-        ok: false,
-        status: 403,
-        code: 'BETA_ACCESS_REQUIRED',
-        error: 'Closed Beta access is required. Enter your beta access code or sign in with your invited email.',
-        userId,
-        email: userEmail,
-        effectiveTier,
-        accessEnabled: true,
-        betaGateEnabled: true,
-        betaApproved: false
-      };
-    }
+    return {
+      ok: false,
+      status: 403,
+      code: 'BETA_ACCESS_REQUIRED',
+      error: 'Closed Beta access is required. Enter your beta access code or sign in with your invited email.',
+      userId,
+      email: userEmail,
+      effectiveTier,
+      accessEnabled: true,
+      betaGateEnabled: true,
+      betaApproved: false
+    };
   }
-
-  const today = getTodayUtcDate();
-  const { data: usageRow } = await supabaseAdmin
-    .from('daily_usage')
-    .select('scans_count, generations_count')
-    .eq('user_id', userId)
-    .eq('usage_date', today)
-    .maybeSingle();
 
   const scansCount = Number(usageRow?.scans_count || 0);
   const generationsCount = Number(usageRow?.generations_count || 0);

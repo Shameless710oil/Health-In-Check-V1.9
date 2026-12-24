@@ -25,6 +25,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
   const [showSystemInfo, setShowSystemInfo] = useState(false);
   const [topRecall, setTopRecall] = useState<RecallFeedItem | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [processingStep, setProcessingStep] = useState<string>('Reading printed ingredients from label...');
 
   useEffect(() => {
     const loadData = async () => {
@@ -39,7 +40,8 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
 
   useEffect(() => {
     const loadSafetyBulletin = async () => {
-      const recalls = await fetchRealRecalls(3);
+      // Prefetch 20 recalls once so runAnalysisAgent gets an instant 0ms cache hit
+      const recalls = await fetchRealRecalls(20);
       if (recalls && recalls.length > 0) {
         setTopRecall(recalls[0]);
       }
@@ -63,13 +65,25 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
 
   const handleScanStart = () => {
     setError(null);
+    setProcessingStep('Step 1 of 2 · Reading printed ingredients from label...');
     setAppState(AppState.PROCESSING);
   };
 
   const handleScanComplete = async (imageBase64: string, detectedQrData: string | null) => {
     try {
-      const ocrResult = await runOCRAgent(imageBase64, detectedQrData);
-      const profile = await getUserProfile();
+      setProcessingStep(
+        imageBase64
+          ? 'Step 1 of 2 · Reading printed ingredients from label...'
+          : 'Step 1 of 2 · Preparing ingredient list...'
+      );
+      const [ocrResult, profile] = await Promise.all([
+        runOCRAgent(imageBase64, detectedQrData),
+        getUserProfile()
+      ]);
+
+      setProcessingStep(
+        `Step 2 of 2 · Analyzing ${ocrResult.ingredients?.length || 0} ingredients & checking FDA recalls...`
+      );
       const analysisReport = await runAnalysisAgent(
         ocrResult.ingredients || [],
         ocrResult.qrData,
@@ -77,10 +91,12 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
         ocrResult.productName,
         ocrResult.usedOcr ? 'SCAN_ANALYSIS' : 'SCAN'
       );
-      await saveReport(analysisReport);
-      incrementUsage('SCAN');
+
+      // Show report immediately while persisting to cloud history in background
       setReport(analysisReport);
       setAppState(AppState.REPORT);
+      saveReport(analysisReport).catch((e) => console.warn('Background saveReport failed:', e));
+      incrementUsage('SCAN');
     } catch (err: any) {
       if (
         onAccessBlocked &&
@@ -253,9 +269,12 @@ const ScannerTab: React.FC<ScannerTabProps> = ({ onShowSubscription, onAccessBlo
               <div className="absolute inset-0 bg-emerald-500/25 blur-2xl rounded-full"></div>
               <div className="w-24 h-24 border-[6px] border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin relative z-10 shadow-[0_0_40px_rgba(16,185,129,0.4)]"></div>
             </div>
-            <h2 className="text-3xl font-black text-white uppercase tracking-tighter italic">Compiling Reality</h2>
-            <p className="text-slate-500 text-sm mt-4 font-black uppercase tracking-[0.2em] max-w-[280px] leading-relaxed">
-              Syncing with FDA, USDA, and NIH global safety nodes...
+            <h2 className="text-3xl font-black text-white uppercase tracking-tighter italic">Analyzing Label</h2>
+            <p className="text-emerald-300 text-xs mt-4 font-bold tracking-wide max-w-[300px] leading-relaxed">
+              {processingStep}
+            </p>
+            <p className="text-slate-500 text-[11px] mt-2 font-semibold max-w-[280px] leading-relaxed">
+              Usually takes 5–10 seconds for a full toxicology &amp; FDA recall audit.
             </p>
           </div>
         );

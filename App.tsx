@@ -16,7 +16,13 @@ import AdBanner from './components/AdBanner';
 import TelemetryConsole from './telemetry/TelemetryConsole';
 import { useTelemetry } from './telemetry/TelemetryProvider';
 import { logoutUser, invalidateBetaAccessCache, AccessBlockReason } from './services/authService';
-import { getUserProfile, syncGuestDataToCloud, invalidateStorageCaches } from './services/storageService';
+import {
+  getUserProfile,
+  syncGuestDataToCloud,
+  invalidateStorageCaches,
+  isStrictCloudPrivacyMode,
+  scrubSignedOutLocalData
+} from './services/storageService';
 import { verifyCheckoutReturnFromUrl } from './services/paymentService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 
@@ -60,6 +66,10 @@ const App: React.FC = () => {
           }
         }
         const profile = await getUserProfile();
+        if (isStrictCloudPrivacyMode() && !profile.email) {
+          // Wipe any pre-beta cached local personal data so nothing private shows before sign-in
+          scrubSignedOutLocalData();
+        }
         setUserProfile(profile);
         setAppState(AppState.LANDING);
         log('INFO', 'App booted in frictionless mode', { email: profile.email || 'guest', tier: profile.tier });

@@ -23,10 +23,10 @@ interface FDAApiResponse {
   results?: FDARecallResult[];
 }
 
-const clientCache = new Map<number, { expiresAt: number; recalls: RecallFeedItem[] }>();
+let sharedRecallCache: { expiresAt: number; recalls: RecallFeedItem[]; fetchedLimit: number } | null = null;
 
 export function clearRecallCache(): void {
-  clientCache.clear();
+  sharedRecallCache = null;
 }
 
 const formatFDADate = (dateStr?: string): string => {
@@ -116,17 +116,19 @@ export const fetchRealRecalls = async (
   const forceRefresh = Boolean(options?.forceRefresh);
   const now = Date.now();
 
-  if (!forceRefresh) {
-    const cached = clientCache.get(safeLimit);
-    if (cached && cached.expiresAt > now) {
-      return cached.recalls;
-    }
+  if (
+    !forceRefresh &&
+    sharedRecallCache &&
+    sharedRecallCache.expiresAt > now &&
+    sharedRecallCache.fetchedLimit >= safeLimit
+  ) {
+    return sharedRecallCache.recalls.slice(0, safeLimit);
   }
 
   try {
     const proxied = await fetchFromProxy(safeLimit, forceRefresh);
     if (proxied && proxied.length > 0) {
-      clientCache.set(safeLimit, { expiresAt: now + CLIENT_CACHE_TTL_MS, recalls: proxied });
+      sharedRecallCache = { expiresAt: now + CLIENT_CACHE_TTL_MS, recalls: proxied, fetchedLimit: safeLimit };
       return proxied;
     }
   } catch (proxyError) {
@@ -136,7 +138,7 @@ export const fetchRealRecalls = async (
   try {
     const direct = await fetchDirectFromOpenFDA(safeLimit);
     if (direct.length > 0) {
-      clientCache.set(safeLimit, { expiresAt: now + CLIENT_CACHE_TTL_MS, recalls: direct });
+      sharedRecallCache = { expiresAt: now + CLIENT_CACHE_TTL_MS, recalls: direct, fetchedLimit: safeLimit };
     }
     return direct;
   } catch (error) {

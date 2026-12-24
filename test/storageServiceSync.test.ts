@@ -9,6 +9,8 @@ import {
   saveFoodLog,
   getLogsForPeriod,
   clearLocalUserData,
+  isStrictCloudPrivacyMode,
+  scrubSignedOutLocalData,
   rowToUserProfile,
 } from '../services/storageService';
 import { UserTier } from '../types';
@@ -110,5 +112,16 @@ describe('Storage Service Local Vault, Period Queries & Data Isolation', () => {
     expect(localStorage.getItem('fci_mock_session')).toBeNull();
     expect(localStorage.getItem('fci_usage_2026-12-20')).toBeNull();
     expect(localStorage.getItem('sb-pakdaprtlaokufychmcx-auth-token')).toBeNull();
+  });
+
+  it('enforces strict cloud privacy mode on real Supabase URLs and scrubs legacy local profile buffers', () => {
+    expect(isStrictCloudPrivacyMode('https://pakdaprtlaokufychmcx.supabase.co')).toBe(true);
+    expect(isStrictCloudPrivacyMode('https://test-supabase-url.supabase.co')).toBe(false);
+
+    localStorage.setItem('fci_auth_user', JSON.stringify({ username: 'Private Name', allergies: 'Peanuts' }));
+    localStorage.setItem('sb-pakdaprtlaokufychmcx-auth-token', JSON.stringify({ access_token: 'keep' }));
+    scrubSignedOutLocalData();
+    expect(localStorage.getItem('fci_auth_user')).toBeNull();
+    expect(localStorage.getItem('sb-pakdaprtlaokufychmcx-auth-token')).not.toBeNull();
   });
 });

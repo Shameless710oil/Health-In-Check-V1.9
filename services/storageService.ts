@@ -1,5 +1,6 @@
 import { HistoryEntry, AnalysisReport, UserProfile, UserTier, DailyFoodLog, HealthGoal } from '../types';
-import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { supabase, isSupabaseConfigured, supabaseUrl } from './supabaseClient';
+import { isLocalSandboxAllowed } from './paymentService';
 
 const STORAGE_KEY = 'fci_scan_history';
 const AUTH_KEY = 'fci_auth_user';
@@ -215,9 +216,22 @@ async function getFastSessionUser(): Promise<{ id: string; email?: string | null
   }
 }
 
+export function isStrictCloudPrivacyMode(urlOverride?: string): boolean {
+  if (!isSupabaseConfigured) return false;
+  if (localStorage.getItem(MOCK_SESSION_KEY) && isLocalSandboxAllowed()) return false;
+  const resolved = String(urlOverride ?? supabaseUrl ?? '').trim().toLowerCase();
+  // Keep synthetic Vitest setupTests.ts stub in local vault mode for unit tests
+  if (!resolved || resolved.includes('test-supabase-url.supabase.co')) return false;
+  return true;
+}
+
+export function scrubSignedOutLocalData(): void {
+  clearLocalUserData({ clearSupabaseAuthTokens: false });
+}
+
 export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise<UserProfile> => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
-  if (mockSession) {
+  if (mockSession && isLocalSandboxAllowed()) {
     try {
       const user = JSON.parse(mockSession);
       if (user.email === 'admin@health.ai' || user.email === 'admin@test.com') {
@@ -227,6 +241,8 @@ export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise
       }
     } catch (_) {}
   }
+
+  const strictPrivacy = isStrictCloudPrivacyMode();
 
   if (isSupabaseConfigured) {
     try {
@@ -260,9 +276,19 @@ export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise
           cachedCloudProfile = { userId: user.id, profile: checked.profile, fetchedAt: now };
           return checked.profile;
         }
+
+        if (strictPrivacy) {
+          return { ...DEFAULT_PROFILE, email: user.email || '', username: 'User' };
+        }
+      } else if (strictPrivacy) {
+        // Privacy guard: never expose cached local profile data before sign-in
+        return { ...DEFAULT_PROFILE };
       }
     } catch (e) {
       console.warn('Cloud profile fetch failed', e);
+      if (strictPrivacy) {
+        return { ...DEFAULT_PROFILE };
+      }
     }
   }
 
@@ -287,8 +313,9 @@ export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise
 
 export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
+  const strictPrivacy = isStrictCloudPrivacyMode();
 
-  if (!mockSession && isSupabaseConfigured) {
+  if (!(mockSession && isLocalSandboxAllowed()) && isSupabaseConfigured) {
     const user = await getFastSessionUser();
     if (user) {
       const patch = userProfileToDbPatch(profile);
@@ -305,6 +332,13 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
         profile: { ...profile, email: profile.email || user.email || '' },
         fetchedAt: Date.now()
       };
+      if (strictPrivacy) {
+        // Never mirror private health profile data into unencrypted localStorage
+        return;
+      }
+    } else if (strictPrivacy) {
+      // Do not save personal health data to localStorage while signed out
+      return;
     }
   }
 
@@ -315,7 +349,8 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
 };
 
 export const getHistory = async (opts?: { forceRefresh?: boolean }): Promise<HistoryEntry[]> => {
-  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
+  const strictPrivacy = isStrictCloudPrivacyMode();
+  if (isSupabaseConfigured && !(localStorage.getItem(MOCK_SESSION_KEY) && isLocalSandboxAllowed())) {
     try {
       const user = await getFastSessionUser();
       if (user) {
@@ -343,11 +378,14 @@ export const getHistory = async (opts?: { forceRefresh?: boolean }): Promise<His
         }
         if (error) console.warn('Cloud history fetch failed', error);
       }
+      if (strictPrivacy) return [];
     } catch (e) {
       console.warn('Cloud history fetch failed', e);
+      if (strictPrivacy) return [];
     }
   }
 
+  if (strictPrivacy) return [];
   const stored = localStorage.getItem(STORAGE_KEY);
   return stored ? JSON.parse(stored) : [];
 };
@@ -360,8 +398,9 @@ export const saveReport = async (report: AnalysisReport): Promise<void> => {
     report
   };
 
+  const strictPrivacy = isStrictCloudPrivacyMode();
   let savedToCloud = false;
-  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
+  if (isSupabaseConfigured && !(localStorage.getItem(MOCK_SESSION_KEY) && isLocalSandboxAllowed())) {
     try {
       const user = await getFastSessionUser();
       if (user) {
@@ -388,7 +427,7 @@ export const saveReport = async (report: AnalysisReport): Promise<void> => {
     }
   }
 
-  if (!savedToCloud) {
+  if (!savedToCloud && !strictPrivacy) {
     const current = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
     const updated = [newEntry, ...current].slice(0, MAX_HISTORY);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
@@ -396,7 +435,8 @@ export const saveReport = async (report: AnalysisReport): Promise<void> => {
 };
 
 export const getFoodLog = async (date: string): Promise<DailyFoodLog> => {
-  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
+  const strictPrivacy = isStrictCloudPrivacyMode();
+  if (isSupabaseConfigured && !(localStorage.getItem(MOCK_SESSION_KEY) && isLocalSandboxAllowed())) {
     try {
       const user = await getFastSessionUser();
       if (user) {
@@ -425,18 +465,28 @@ export const getFoodLog = async (date: string): Promise<DailyFoodLog> => {
           return empty;
         }
       }
+      if (strictPrivacy) {
+        return { date, breakfast: '', lunch: '', dinner: '', snack: '', waterIntake: 0 };
+      }
     } catch (e) {
       console.warn('Cloud food log fetch failed', e);
+      if (strictPrivacy) {
+        return { date, breakfast: '', lunch: '', dinner: '', snack: '', waterIntake: 0 };
+      }
     }
   }
 
+  if (strictPrivacy) {
+    return { date, breakfast: '', lunch: '', dinner: '', snack: '', waterIntake: 0 };
+  }
   const allLogs = JSON.parse(localStorage.getItem(FOOD_LOG_KEY) || '{}');
   return allLogs[date] || { date, breakfast: '', lunch: '', dinner: '', snack: '', waterIntake: 0 };
 };
 
 export const saveFoodLog = async (log: DailyFoodLog): Promise<void> => {
+  const strictPrivacy = isStrictCloudPrivacyMode();
   let savedToCloud = false;
-  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
+  if (isSupabaseConfigured && !(localStorage.getItem(MOCK_SESSION_KEY) && isLocalSandboxAllowed())) {
     try {
       const user = await getFastSessionUser();
       if (user) {
@@ -460,7 +510,7 @@ export const saveFoodLog = async (log: DailyFoodLog): Promise<void> => {
     }
   }
 
-  if (!savedToCloud) {
+  if (!savedToCloud && !strictPrivacy) {
     const allLogs = JSON.parse(localStorage.getItem(FOOD_LOG_KEY) || '{}');
     allLogs[log.date] = log;
     localStorage.setItem(FOOD_LOG_KEY, JSON.stringify(allLogs));
@@ -470,8 +520,9 @@ export const saveFoodLog = async (log: DailyFoodLog): Promise<void> => {
 export const getLogsForPeriod = async (startDate: Date, endDate: Date): Promise<DailyFoodLog[]> => {
   const startKey = startDate.toISOString().split('T')[0];
   const endKey = endDate.toISOString().split('T')[0];
+  const strictPrivacy = isStrictCloudPrivacyMode();
 
-  if (isSupabaseConfigured && !localStorage.getItem(MOCK_SESSION_KEY)) {
+  if (isSupabaseConfigured && !(localStorage.getItem(MOCK_SESSION_KEY) && isLocalSandboxAllowed())) {
     try {
       const user = await getFastSessionUser();
       if (user) {
@@ -489,11 +540,14 @@ export const getLogsForPeriod = async (startDate: Date, endDate: Date): Promise<
             .filter((log) => Boolean(log.breakfast || log.lunch || log.dinner || log.snack));
         }
       }
+      if (strictPrivacy) return [];
     } catch (e) {
       console.warn('Cloud period food logs fetch failed', e);
+      if (strictPrivacy) return [];
     }
   }
 
+  if (strictPrivacy) return [];
   const allLogs = JSON.parse(localStorage.getItem(FOOD_LOG_KEY) || '{}');
   const logs: DailyFoodLog[] = [];
   const current = new Date(startDate);

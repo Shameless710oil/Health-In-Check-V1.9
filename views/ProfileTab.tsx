@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import DOMPurify from 'dompurify';
 import { UserProfile, HealthGoal } from '../types';
-import { getUserProfile, saveUserProfile } from '../services/storageService';
+import { getUserProfile, saveUserProfile, isStrictCloudPrivacyMode } from '../services/storageService';
 import { deleteCurrentAccount } from '../services/authService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import {
@@ -553,10 +553,90 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
   }
 
   const isGuest = !profile.email;
+  const requireSignInForProfile = isStrictCloudPrivacyMode() && isGuest;
   const currentPlan = PLANS[profile.tier] || PLANS.FREE;
   const friendlyFirstName = getFriendlyFirstName(profile.username);
   const nameInputValue =
     profile.username === 'Guest' || profile.username === 'User' ? '' : profile.username;
+
+  if (requireSignInForProfile) {
+    return (
+      <div className="pt-8 px-4 pb-24 min-h-screen">
+        <LegalModal
+          isOpen={showLegal}
+          onAccept={() => {}}
+          isViewOnly={true}
+          onClose={() => setShowLegal(false)}
+        />
+        <BetaFeedbackModal
+          isOpen={showFeedback}
+          onClose={() => setShowFeedback(false)}
+        />
+        <div className="max-w-md mx-auto space-y-5">
+          <div className="bg-slate-900 border border-emerald-500/30 rounded-3xl p-7 text-center shadow-2xl space-y-4">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+              <User className="w-7 h-7 text-emerald-400" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-xl font-black text-white">Your Profile Is Private</h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Sign in with Google or email to view and edit your name, allergies, medications, and food dislikes. Personal health details are never stored on shared browsers while signed out.
+              </p>
+            </div>
+            {onRequestAuth && (
+              <button
+                type="button"
+                onClick={onRequestAuth}
+                className="w-full py-3.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors"
+              >
+                <LogIn className="w-4 h-4" />
+                Sign In / Create Account
+              </button>
+            )}
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setShowFeedback(true)}
+              className="w-full py-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-emerald-400 text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2"
+            >
+              <MessageSquarePlus className="w-4 h-4" />
+              Report Bug / Feedback
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowLegal(true)}
+              className="w-full py-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-bold uppercase tracking-wider hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
+            >
+              <ShieldAlert className="w-4 h-4" />
+              View Legal Disclaimer
+            </button>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <a
+                href="/privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                Privacy Policy
+              </a>
+              <a
+                href="/delete-account.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+                Delete Data
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="pt-8 px-4 pb-24 min-h-screen">

@@ -101,6 +101,7 @@ if (!resolvedConfig.isConfigured) {
 }
 
 export const isSupabaseConfigured = resolvedConfig.isConfigured;
+export const supabaseUrl = resolvedConfig.url;
 
 export const supabase = isSupabaseConfigured
   ? createClient(resolvedConfig.url, resolvedConfig.key)
