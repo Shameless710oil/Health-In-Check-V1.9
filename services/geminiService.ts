@@ -208,6 +208,47 @@ function isHazardGroundedInIngredients(hazardName: string, extractedIngredients:
   return tokens.some(tok => normalizedIngredients.includes(tok));
 }
 
+const TRUSTED_CITATION_HOSTS = [
+  'pubmed.ncbi.nlm.nih.gov',
+  'ncbi.nlm.nih.gov',
+  'pmc.ncbi.nlm.nih.gov',
+  'fda.gov',
+  'www.fda.gov',
+  'efsa.europa.eu',
+  'www.efsa.europa.eu',
+  'nih.gov',
+  'www.nih.gov',
+  'who.int',
+  'www.who.int',
+  'iarc.who.int',
+  'cdc.gov',
+  'www.cdc.gov',
+  'usda.gov',
+  'www.usda.gov',
+  'ewg.org',
+  'www.ewg.org'
+];
+
+export function resolveTrustedCitationUrl(hazardName: string, candidateUrl?: string): string {
+  const cleaned = String(candidateUrl || '').trim();
+  if (cleaned) {
+    try {
+      const parsed = new URL(cleaned);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        parsed.protocol === 'https:' &&
+        TRUSTED_CITATION_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))
+      ) {
+        return parsed.toString();
+      }
+    } catch {
+      // Fall through to deterministic NIH PubMed link
+    }
+  }
+  const term = `${String(hazardName || 'food additive').trim()} food additive health`;
+  return `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(term)}`;
+}
+
 function mergeHazardsWithDeterministic(
   aiHazards: Hazard[] | undefined,
   detHazards: Hazard[],
@@ -231,23 +272,33 @@ function mergeHazardsWithDeterministic(
       merged.push({
         name: matchedDet.name,
         risk_level: matchedDet.risk_level || raw.risk_level,
-        function: matchedDet.function || raw.function,
+        function: matchedDet.function || raw.function || 'Food Additive',
         health_impact: raw.health_impact || matchedDet.health_impact,
-        regulatory_status: matchedDet.regulatory_status,
+        regulatory_status: matchedDet.regulatory_status || raw.regulatory_status,
         verdict: matchedDet.verdict || raw.verdict,
-        citation_source: matchedDet.citation_source,
-        citation_url: matchedDet.citation_url
+        citation_source: matchedDet.citation_source || raw.citation_source || 'NIH PubMed Toxicology Literature',
+        citation_url: resolveTrustedCitationUrl(matchedDet.name, matchedDet.citation_url || raw.citation_url)
       });
     } else if (isHazardGroundedInIngredients(raw.name, extractedIngredients)) {
       if (seen.has(key)) continue;
       seen.add(key);
-      merged.push(raw);
+      merged.push({
+        ...raw,
+        function: raw.function || 'Food Additive / Processing Ingredient',
+        regulatory_status: raw.regulatory_status || '🇺🇸 USA: Legal | Review scientific evidence',
+        citation_source: raw.citation_source || 'NIH PubMed Toxicology Literature',
+        citation_url: resolveTrustedCitationUrl(raw.name, raw.citation_url)
+      });
     }
   }
 
   for (const dh of detHazards) {
     if (!seen.has(dh.name.toLowerCase())) {
-      merged.push(dh);
+      merged.push({
+        ...dh,
+        citation_source: dh.citation_source || 'NIH PubMed Toxicology Literature',
+        citation_url: resolveTrustedCitationUrl(dh.name, dh.citation_url)
+      });
     }
   }
 
@@ -340,8 +391,12 @@ export const runAnalysisAgent = async (
           properties: {
             name: { type: Type.STRING },
             risk_level: { type: Type.STRING },
+            function: { type: Type.STRING },
+            regulatory_status: { type: Type.STRING },
             health_impact: { type: Type.STRING },
-            verdict: { type: Type.STRING }
+            verdict: { type: Type.STRING },
+            citation_source: { type: Type.STRING },
+            citation_url: { type: Type.STRING }
           }
         }
       },

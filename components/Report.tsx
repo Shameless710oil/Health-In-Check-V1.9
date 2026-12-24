@@ -293,13 +293,26 @@ const Report: React.FC<ReportProps> = ({ report, onReset, onHome, onNewScan }) =
                 <div className="bg-red-500/10 p-5 rounded-2xl text-[12px] text-red-200 font-black italic border-l-4 border-red-500/50 relative z-10 uppercase tracking-tight">
                   "{hazard.verdict}"
                 </div>
-                <div className="flex items-center justify-between mt-8 pt-6 border-t border-white/10 relative z-10">
-                  <span className="text-[11px] text-slate-500 font-black uppercase tracking-[0.3em]">{hazard.function}</span>
-                  {hazard.citation_url && (
-                    <a href={hazard.citation_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-[11px] text-emerald-400 font-black uppercase tracking-[0.4em] hover:text-emerald-300 transition-colors">
-                      RESEARCH <ExternalLink className="w-4 h-4" />
-                    </a>
-                  )}
+                <div className="flex flex-wrap items-center justify-between gap-3 mt-8 pt-6 border-t border-white/10 relative z-10">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] text-slate-400 font-black uppercase tracking-[0.25em]">
+                      {hazard.function || 'Food Additive'}
+                    </span>
+                    <span className="block text-[10px] text-slate-500 font-semibold mt-0.5 truncate">
+                      Source: {hazard.citation_source || 'NIH PubMed Toxicology Literature'}
+                    </span>
+                  </div>
+                  <a
+                    href={
+                      hazard.citation_url ||
+                      `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(`${hazard.name} food additive health`)}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-[11px] text-emerald-400 font-black uppercase tracking-[0.3em] hover:text-emerald-300 transition-colors shrink-0"
+                  >
+                    RESEARCH <ExternalLink className="w-4 h-4" />
+                  </a>
                 </div>
               </div>
             ))}

@@ -32,6 +32,7 @@ const App: React.FC = () => {
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [showBetaWelcome, setShowBetaWelcome] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [accessGate, setAccessGate] = useState<{
     reason: AccessBlockReason;
     message?: string | null;
@@ -56,6 +57,7 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
+    let mounted = true;
     const bootGuestOrSession = async () => {
       try {
         if (typeof window !== 'undefined' && window.location.search) {
@@ -66,7 +68,10 @@ const App: React.FC = () => {
           }
         }
         const profile = await getUserProfile();
-        if (isStrictCloudPrivacyMode() && !profile.email) {
+        if (!mounted) return;
+        if (profile.email) {
+          setSignedInEmail(profile.email);
+        } else if (isStrictCloudPrivacyMode()) {
           // Wipe any pre-beta cached local personal data so nothing private shows before sign-in
           scrubSignedOutLocalData();
         }
@@ -82,30 +87,50 @@ const App: React.FC = () => {
       } catch (e) {
         log('ERROR', 'Initial session check failed', e);
         const profile = await getUserProfile();
+        if (!mounted) return;
         setUserProfile(profile);
         setAppState(AppState.LANDING);
       }
     };
     bootGuestOrSession();
 
-    if (!isSupabaseConfigured) return;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event) => {
-      if (event === 'SIGNED_IN') {
+    if (!isSupabaseConfigured) return () => { mounted = false; };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      const sessionUser = session?.user ?? null;
+
+      if (sessionUser?.email && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+        // Immediately reflect signed-in state in header without waiting on DB or deadlocking Supabase's auth lock
+        setSignedInEmail(sessionUser.email);
+        setAccessGate(null);
         invalidateStorageCaches();
         invalidateBetaAccessCache();
-        await syncGuestDataToCloud();
-        const refreshed = await getUserProfile({ forceRefresh: true });
-        setUserProfile(refreshed);
-        setAccessGate(null);
+
+        // Defer Supabase DB queries out of onAuthStateChange so navigator.locks never deadlocks
+        window.setTimeout(async () => {
+          if (!mounted) return;
+          if (event === 'SIGNED_IN') {
+            await syncGuestDataToCloud();
+          }
+          const refreshed = await getUserProfile({ forceRefresh: true, authUser: sessionUser });
+          if (!mounted) return;
+          setUserProfile(refreshed);
+        }, 0);
       } else if (event === 'SIGNED_OUT') {
+        setSignedInEmail(null);
+        setAccessGate(null);
         invalidateStorageCaches();
         invalidateBetaAccessCache();
-        const guestProfile = await getUserProfile({ forceRefresh: true });
-        setUserProfile(guestProfile);
-        setAccessGate(null);
+        window.setTimeout(async () => {
+          if (!mounted) return;
+          const guestProfile = await getUserProfile({ forceRefresh: true, authUser: null });
+          if (!mounted) return;
+          setUserProfile(guestProfile);
+        }, 0);
       }
     });
     return () => {
+      mounted = false;
       subscription.unsubscribe();
     };
   }, []);
@@ -115,6 +140,7 @@ const App: React.FC = () => {
     invalidateBetaAccessCache();
     await syncGuestDataToCloud();
     const profile = await getUserProfile({ forceRefresh: true });
+    setSignedInEmail(profile.email || null);
     setUserProfile(profile);
     setAccessGate(null);
     setAppState(AppState.LANDING);
@@ -122,9 +148,10 @@ const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
+    setSignedInEmail(null);
     await logoutUser();
     log('INFO', 'User logged out — returning to Guest Mode');
-    const guestProfile = await getUserProfile({ forceRefresh: true });
+    const guestProfile = await getUserProfile({ forceRefresh: true, authUser: null });
     setUserProfile(guestProfile);
     setAccessGate(null);
     setAppState(AppState.LANDING);
@@ -271,7 +298,7 @@ const App: React.FC = () => {
                 LOCAL VAULT
               </span>
             )}
-            {isSupabaseConfigured && !userProfile?.email && (
+            {isSupabaseConfigured && !signedInEmail && !userProfile?.email && (
               <button
                 type="button"
                 onClick={() => setAppState(AppState.AUTH)}

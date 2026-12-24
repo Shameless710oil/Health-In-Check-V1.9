@@ -191,4 +191,38 @@ describe('Task 2: Hybrid Gemini 3 Service, Literal OCR & Anti-Hallucination Guar
     expect(result.productName).toBe('Broth');
     expect(result.ingredients).toEqual(['Water', 'Sea Salt']);
   });
+
+  it('guarantees trusted clickable citation links on AI-identified hazards outside KNOWLEDGE_BASE', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          text: JSON.stringify({
+            product_name: 'Sparkling Soda',
+            hazards: [
+              {
+                name: 'Sodium Benzoate',
+                risk_level: 'Moderate',
+                health_impact: 'Can form benzene in the presence of ascorbic acid under heat or light.',
+                verdict: 'Limit frequent intake.'
+              }
+            ],
+            positives: [],
+            recalls: [],
+            summary: 'Contains preservative sodium benzoate.',
+            overall_score: 74
+          })
+        })
+      })
+    );
+
+    const report = await runAnalysisAgent(['Carbonated Water', 'Sodium Benzoate', 'Natural Spring Water'], undefined, undefined, 'Sparkling Soda');
+    const sb = report.hazards.find((h) => h.name === 'Sodium Benzoate');
+    expect(sb).toBeDefined();
+    expect(sb?.citation_url).toMatch(/^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\?term=/);
+    expect(sb?.citation_source).toBeTruthy();
+    expect(report.hazards.every((h) => Boolean(h.citation_url && h.citation_url.startsWith('https://')))).toBe(true);
+  });
 });

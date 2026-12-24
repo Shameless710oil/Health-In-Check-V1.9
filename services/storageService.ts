@@ -229,7 +229,10 @@ export function scrubSignedOutLocalData(): void {
   clearLocalUserData({ clearSupabaseAuthTokens: false });
 }
 
-export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise<UserProfile> => {
+export const getUserProfile = async (opts?: {
+  forceRefresh?: boolean;
+  authUser?: { id: string; email?: string | null } | null;
+}): Promise<UserProfile> => {
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
   if (mockSession && isLocalSandboxAllowed()) {
     try {
@@ -246,7 +249,7 @@ export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise
 
   if (isSupabaseConfigured) {
     try {
-      const user = await getFastSessionUser();
+      const user = opts?.authUser !== undefined ? opts.authUser : await getFastSessionUser();
       if (user) {
         const now = Date.now();
         if (
@@ -272,7 +275,10 @@ export const getUserProfile = async (opts?: { forceRefresh?: boolean }): Promise
 
         if (profileRes?.data && !profileRes?.error) {
           const mapped = rowToUserProfile(profileRes.data as Record<string, any>);
-          const checked = enforcePassExpiry(mapped);
+          const checked = enforcePassExpiry({
+            ...mapped,
+            email: mapped.email || user.email || ''
+          });
           cachedCloudProfile = { userId: user.id, profile: checked.profile, fetchedAt: now };
           return checked.profile;
         }
