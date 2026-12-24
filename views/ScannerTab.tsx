@@ -4,6 +4,7 @@ import { AppState, AnalysisReport, HistoryEntry, RecallFeedItem, UserProfile } f
 import Scanner from '../components/Scanner';
 import Report from '../components/Report';
 import SystemInfo from '../components/SystemInfo';
+import ProductCompareModal from '../components/ProductCompareModal';
 import { runOCRAgent, runAnalysisAgent } from '../services/geminiService';
 import { fetchRealRecalls } from '../services/recallService';
 import { getHistory, saveReport, getUserProfile } from '../services/storageService';
@@ -80,8 +81,28 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
   const [topRecall, setTopRecall] = useState<RecallFeedItem | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [processingStep, setProcessingStep] = useState<string>('Reading printed ingredients from label...');
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [compareInitialId, setCompareInitialId] = useState<string | undefined>(undefined);
 
   const pantryInsights = useMemo(() => computePantryInsights(history), [history]);
+  const compareHistory = useMemo<HistoryEntry[]>(() => {
+    if (!report) return history;
+    const exists = history.some(
+      (entry) =>
+        (entry.report.timestamp && report.timestamp && entry.report.timestamp === report.timestamp) ||
+        (entry.report.product_name === report.product_name &&
+          entry.report.overall_score === report.overall_score)
+    );
+    if (exists) return history;
+    return [
+      {
+        id: `current-${report.timestamp || Date.now()}`,
+        date: report.timestamp || Date.now(),
+        report,
+      },
+      ...history,
+    ];
+  }, [history, report]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -359,10 +380,17 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
                   </div>
                 )}
 
-                {history.length >= 2 && onOpenCompare && (
+                {history.length >= 2 && (
                   <button
                     type="button"
-                    onClick={() => onOpenCompare(history)}
+                    onClick={() => {
+                      if (onOpenCompare) {
+                        onOpenCompare(history);
+                      } else {
+                        setCompareInitialId(history[0]?.id);
+                        setShowCompareModal(true);
+                      }
+                    }}
                     className="w-full mt-1 py-3 px-4 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 font-black text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                   >
                     <Scale className="w-4 h-4 text-emerald-400" />
@@ -441,13 +469,44 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
         );
 
       case AppState.REPORT:
-        return report ? <div className="pt-10 px-6"><Report report={report} onReset={() => setAppState(AppState.LANDING)} onHome={() => setAppState(AppState.LANDING)} /></div> : null;
+        return report ? (
+          <div className="pt-10 px-6">
+            <Report
+              report={report}
+              onReset={() => setAppState(AppState.LANDING)}
+              onHome={() => setAppState(AppState.LANDING)}
+              onCompareClick={
+                compareHistory.length >= 2
+                  ? () => {
+                      const matched = compareHistory.find(
+                        (e) =>
+                          (e.report.timestamp && report.timestamp && e.report.timestamp === report.timestamp) ||
+                          e.report.product_name === report.product_name
+                      );
+                      setCompareInitialId(matched?.id ?? compareHistory[0]?.id);
+                      setShowCompareModal(true);
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        ) : null;
       
       default: return null;
     }
   };
 
-  return <>{renderContent()}</>;
+  return (
+    <>
+      {renderContent()}
+      <ProductCompareModal
+        isOpen={showCompareModal}
+        history={compareHistory}
+        initialLeftId={compareInitialId}
+        onClose={() => setShowCompareModal(false)}
+      />
+    </>
+  );
 };
 
 export default ScannerTab;
