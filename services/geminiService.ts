@@ -425,6 +425,21 @@ export const runAnalysisAgent = async (
       new Set([...(deterministicReport.allergy_warnings || []), ...(aiReport.allergy_warnings || [])])
     );
 
+    const mergedDrugInteractions = (() => {
+      const combined = [
+        ...(deterministicReport.drug_interactions || []),
+        ...(aiReport.drug_interactions || [])
+      ];
+      const seen = new Set<string>();
+      return combined.filter((item) => {
+        if (!item?.medication || !item?.ingredient) return false;
+        const key = `${item.medication.toLowerCase()}::${item.ingredient.toLowerCase()}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    })();
+
     const finalReport: AnalysisReport = {
       timestamp: Date.now(),
       product_name: aiReport.product_name || deterministicReport.product_name,
@@ -436,7 +451,9 @@ export const runAnalysisAgent = async (
       // Strictly keep only verified real OpenFDA recalls — never AI-hallucinated recalls
       recalls: deterministicReport.recalls,
       allergy_warnings: mergedAllergies,
-      drug_interactions: aiReport.drug_interactions || [],
+      drug_interactions: mergedDrugInteractions,
+      nova_group: deterministicReport.nova_group,
+      score_breakdown: deterministicReport.score_breakdown,
       exercise_tip: aiReport.exercise_tip || deterministicReport.exercise_tip,
       summary: aiReport.summary || deterministicReport.summary,
       overall_score: typeof aiReport.overall_score === 'number' ? aiReport.overall_score : deterministicReport.overall_score

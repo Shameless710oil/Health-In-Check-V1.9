@@ -59,9 +59,31 @@ export interface RecallFeedItem {
   action_required: string;
 }
 
+export interface ScoreBreakdownItem {
+  label: string;
+  delta: number;
+  reason: string;
+  category?: 'hazard' | 'allergen' | 'recall' | 'interaction' | 'positive' | 'processing';
+}
+
+export interface BarcodeProductInfo {
+  barcode: string;
+  productName: string;
+  brand?: string;
+  ingredients: string[];
+  rawIngredientsText?: string;
+  novaGroup?: 1 | 2 | 3 | 4;
+  nutriScore?: string;
+  imageUrl?: string;
+  source: 'openfoodfacts';
+}
+
 export interface AnalysisReport {
   timestamp?: number;
   product_name?: string; // Added product name
+  barcode?: string;
+  nova_group?: 1 | 2 | 3 | 4;
+  score_breakdown?: ScoreBreakdownItem[];
   ingredients_detected: string[];
   hazards: Hazard[];
   positives: PositiveAttribute[];
