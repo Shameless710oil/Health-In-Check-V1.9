@@ -11,6 +11,7 @@ import accountHandler from '../api/account';
 import accountDeletionRequestHandler from '../api/account-deletion-request';
 import recallsHandler from '../api/recalls';
 import betaAccessHandler from '../api/beta-access';
+import barcodeHandler from '../api/barcode';
 
 dotenv.config({ path: '.env.local' });
 
@@ -114,6 +115,17 @@ app.all('/api/beta-access', async (req, res) => {
     console.error('Local API Error (/api/beta-access):', error);
     if (!res.headersSent) {
       res.status(500).json({ error: 'Internal Server Error in Local Beta Access API' });
+    }
+  }
+});
+
+app.all('/api/barcode', async (req, res) => {
+  try {
+    await barcodeHandler(req, res);
+  } catch (error) {
+    console.error('Local API Error (/api/barcode):', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal Server Error in Local Barcode API' });
     }
   }
 });
