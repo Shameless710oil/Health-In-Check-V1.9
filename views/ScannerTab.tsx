@@ -168,7 +168,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
         ocrResult.qrData,
         profile,
         ocrResult.productName,
-        ocrResult.usedOcr ? 'SCAN_ANALYSIS' : 'SCAN'
+        'SCAN'
       );
 
       const enrichedReport: AnalysisReport = {

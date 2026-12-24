@@ -6,7 +6,7 @@ export type AccessErrorCode =
   | 'BETA_ACCESS_REQUIRED'
   | 'DAILY_LIMIT_REACHED';
 
-export type AiActionType = 'SCAN' | 'SCAN_ANALYSIS' | 'GENERATE' | 'GENERATE_ANALYSIS';
+export type AiActionType = 'SCAN' | 'SCAN_OCR' | 'SCAN_ANALYSIS' | 'GENERATE' | 'GENERATE_ANALYSIS';
 
 export interface AccessEvaluation {
   ok: boolean;
@@ -171,7 +171,7 @@ export async function evaluateUserAccess(
   };
 }
 
-export async function enforceAndConsumeAiQuota(
+export async function checkAiQuota(
   supabaseAdmin: SupabaseClient,
   token: string | null,
   actionType: AiActionType = 'GENERATE'
@@ -185,9 +185,8 @@ export async function enforceAndConsumeAiQuota(
   const generationsCount = access.generationsCount || 0;
   const scansLimit = access.scansLimit ?? 3;
   const generationsLimit = access.generationsLimit ?? 3;
-  const today = getTodayUtcDate();
 
-  if (actionType === 'SCAN') {
+  if (actionType === 'SCAN' || actionType === 'SCAN_OCR') {
     if (scansLimit !== -1 && scansCount >= scansLimit) {
       return {
         ...access,
@@ -197,17 +196,7 @@ export async function enforceAndConsumeAiQuota(
         error: `Daily scan limit reached (${scansLimit}/day on ${access.effectiveTier}). Come back tomorrow or upgrade.`
       };
     }
-    const nextScans = scansCount + 1;
-    await supabaseAdmin.from('daily_usage').upsert(
-      {
-        user_id: access.userId,
-        usage_date: today,
-        scans_count: nextScans,
-        generations_count: generationsCount
-      },
-      { onConflict: 'user_id,usage_date' }
-    );
-    return { ...access, scansCount: nextScans };
+    return access;
   }
 
   if (actionType === 'SCAN_ANALYSIS') {
@@ -233,6 +222,51 @@ export async function enforceAndConsumeAiQuota(
         error: `Daily AI analysis limit reached (${generationsLimit}/day on ${access.effectiveTier}). Come back tomorrow or upgrade.`
       };
     }
+    return access;
+  }
+
+  if (actionType === 'GENERATE_ANALYSIS') {
+    if (generationsLimit !== -1 && generationsCount >= generationsLimit) {
+      return {
+        ...access,
+        ok: false,
+        status: 429,
+        code: 'DAILY_LIMIT_REACHED',
+        error: `Daily AI analysis limit reached (${generationsLimit}/day on ${access.effectiveTier}).`
+      };
+    }
+    return access;
+  }
+
+  return access;
+}
+
+export async function consumeAiQuota(
+  supabaseAdmin: SupabaseClient,
+  access: AccessEvaluation,
+  actionType: AiActionType = 'GENERATE'
+): Promise<AccessEvaluation> {
+  if (!access.ok || !access.userId) return access;
+
+  const scansCount = access.scansCount || 0;
+  const generationsCount = access.generationsCount || 0;
+  const today = getTodayUtcDate();
+
+  if (actionType === 'SCAN') {
+    const nextScans = scansCount + 1;
+    await supabaseAdmin.from('daily_usage').upsert(
+      {
+        user_id: access.userId,
+        usage_date: today,
+        scans_count: nextScans,
+        generations_count: generationsCount
+      },
+      { onConflict: 'user_id,usage_date' }
+    );
+    return { ...access, scansCount: nextScans };
+  }
+
+  if (actionType === 'GENERATE') {
     const nextGens = generationsCount + 1;
     await supabaseAdmin.from('daily_usage').upsert(
       {
@@ -246,18 +280,15 @@ export async function enforceAndConsumeAiQuota(
     return { ...access, generationsCount: nextGens };
   }
 
-  if (actionType === 'GENERATE_ANALYSIS') {
-    if (generationsLimit !== -1 && generationsCount > generationsLimit) {
-      return {
-        ...access,
-        ok: false,
-        status: 429,
-        code: 'DAILY_LIMIT_REACHED',
-        error: `Daily AI analysis limit reached (${generationsLimit}/day on ${access.effectiveTier}).`
-      };
-    }
-    return access;
-  }
-
   return access;
+}
+
+export async function enforceAndConsumeAiQuota(
+  supabaseAdmin: SupabaseClient,
+  token: string | null,
+  actionType: AiActionType = 'GENERATE'
+): Promise<AccessEvaluation> {
+  const checked = await checkAiQuota(supabaseAdmin, token, actionType);
+  if (!checked.ok) return checked;
+  return consumeAiQuota(supabaseAdmin, checked, actionType);
 }

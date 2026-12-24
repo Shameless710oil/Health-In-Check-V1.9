@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { evaluateUserAccess, enforceAndConsumeAiQuota } from '../api/_accessGate';
+import { evaluateUserAccess, enforceAndConsumeAiQuota, checkAiQuota, consumeAiQuota } from '../api/_accessGate';
 import AuthView from '../views/AuthView';
 import AccessGateModal from '../components/AccessGateModal';
 
@@ -147,6 +147,28 @@ describe('Server-Side Auth Gate, Beta Allowlist/Code, Manual Cutoff & Google OAu
     expect(denied.ok).toBe(false);
     expect(denied.status).toBe(429);
     expect(denied.code).toBe('DAILY_LIMIT_REACHED');
+  });
+
+  it('does not burn scan quota on SCAN_OCR pre-checks or before AI generation succeeds', async () => {
+    const admin = createFakeSupabaseAdmin({
+      user: { id: 'u5', email: 'tester@icloud.com' },
+      profile: { tier: 'FREE', access_enabled: true, beta_approved: true },
+      settings: { beta_gate_enabled: true },
+      usageRow: { scans_count: 1, generations_count: 0 }
+    });
+
+    const ocrCheck = await checkAiQuota(admin, 'valid-jwt', 'SCAN_OCR');
+    expect(ocrCheck.ok).toBe(true);
+    await consumeAiQuota(admin, ocrCheck, 'SCAN_OCR');
+    expect(admin._upserts).toHaveLength(0);
+
+    const scanCheck = await checkAiQuota(admin, 'valid-jwt', 'SCAN');
+    expect(scanCheck.ok).toBe(true);
+    expect(admin._upserts).toHaveLength(0);
+
+    const consumed = await consumeAiQuota(admin, scanCheck, 'SCAN');
+    expect(consumed.scansCount).toBe(2);
+    expect(admin._upserts).toHaveLength(1);
   });
 
   it('AuthView offers Continue with Google OAuth alongside Email/Password backup', () => {

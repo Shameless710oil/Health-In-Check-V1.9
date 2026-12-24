@@ -24,7 +24,7 @@ const logAgentAction = (step: string, data?: any) => {
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-type ClientActionType = 'SCAN' | 'SCAN_ANALYSIS' | 'GENERATE' | 'GENERATE_ANALYSIS';
+type ClientActionType = 'SCAN' | 'SCAN_OCR' | 'SCAN_ANALYSIS' | 'GENERATE' | 'GENERATE_ANALYSIS';
 
 /**
  * Calls the secure Vercel Serverless Function to interface with Gemini, with exponential backoff.
@@ -156,7 +156,7 @@ export const runOCRAgent = async (imageBase64: string, localQrData: string | nul
     },
     { responseMimeType: "application/json", responseSchema: schema, temperature: 0.1 },
     3,
-    'SCAN'
+    'SCAN_OCR'
   );
 
   const result = JSON.parse(response.text || "{}");
@@ -311,7 +311,7 @@ export const runAnalysisAgent = async (
   qrData?: string,
   userProfile?: UserProfile,
   productName?: string,
-  actionType: ClientActionType = 'SCAN_ANALYSIS'
+  actionType: ClientActionType = 'SCAN'
 ): Promise<AnalysisReport> => {
   logAgentAction("Starting Deep Toxicology Analysis", { ingredients });
 

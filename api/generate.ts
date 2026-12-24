@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { getSupabaseAdmin } from "./_supabaseAdmin.js";
-import { enforceAndConsumeAiQuota, extractBearerToken, type AiActionType } from "./_accessGate.js";
+import { checkAiQuota, consumeAiQuota, extractBearerToken, type AiActionType, type AccessEvaluation } from "./_accessGate.js";
 
 const rateLimitCache = new Map<string, { count: number; startTime: number }>();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
@@ -71,22 +71,25 @@ export default async function handler(req: any, res: any) {
   try {
     const { model, contents, config, actionType } = req.body || {};
 
-    // Enforce server-side auth, manual cutoff switch, beta gate, and Postgres daily quota when Supabase is configured
+    // Check server-side auth, manual cutoff switch, beta gate, and Postgres daily quota BEFORE calling Gemini
     const supabaseAdmin = getSupabaseAdmin();
+    let checkedAccess: AccessEvaluation | null = null;
+    const validAction: AiActionType =
+      actionType === 'SCAN' ||
+      actionType === 'SCAN_OCR' ||
+      actionType === 'SCAN_ANALYSIS' ||
+      actionType === 'GENERATE' ||
+      actionType === 'GENERATE_ANALYSIS'
+        ? actionType
+        : 'GENERATE';
+
     if (supabaseAdmin) {
-      const validAction: AiActionType =
-        actionType === 'SCAN' ||
-        actionType === 'SCAN_ANALYSIS' ||
-        actionType === 'GENERATE' ||
-        actionType === 'GENERATE_ANALYSIS'
-          ? actionType
-          : 'GENERATE';
       const token = extractBearerToken(req);
-      const access = await enforceAndConsumeAiQuota(supabaseAdmin, token, validAction);
-      if (!access.ok) {
-        return res.status(access.status).json({
-          error: access.error || 'Access denied.',
-          code: access.code
+      checkedAccess = await checkAiQuota(supabaseAdmin, token, validAction);
+      if (!checkedAccess.ok) {
+        return res.status(checkedAccess.status).json({
+          error: checkedAccess.error || 'Access denied.',
+          code: checkedAccess.code
         });
       }
     }
@@ -138,6 +141,11 @@ export default async function handler(req: any, res: any) {
       text = response.text;
     } else if (response.candidates && response.candidates[0]?.content?.parts?.[0]?.text) {
       text = response.candidates[0].content.parts[0].text;
+    }
+
+    // Only charge daily quota AFTER Gemini succeeds so failed/timed-out calls and retries cost 0 scans
+    if (supabaseAdmin && checkedAccess) {
+      await consumeAiQuota(supabaseAdmin, checkedAccess, validAction);
     }
 
     return res.status(200).json({ text, model: usedModel });
