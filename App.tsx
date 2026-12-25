@@ -13,16 +13,20 @@ import LegalModal from './components/LegalModal';
 import BetaWelcomeModal from './components/BetaWelcomeModal';
 import AccessGateModal from './components/AccessGateModal';
 import AdBanner from './components/AdBanner';
+import FamilyProfileSwitcher from './components/FamilyProfileSwitcher';
 import TelemetryConsole from './telemetry/TelemetryConsole';
 import { useTelemetry } from './telemetry/TelemetryProvider';
 import { logoutUser, invalidateBetaAccessCache, AccessBlockReason } from './services/authService';
 import {
+  getPrimaryUserProfile,
   getUserProfile,
   syncGuestDataToCloud,
   invalidateStorageCaches,
   isStrictCloudPrivacyMode,
   scrubSignedOutLocalData
 } from './services/storageService';
+import { subscribeActiveFamilyChange } from './services/familyProfileService';
+import { parseProfileItemList } from './services/profileHelpers';
 import { verifyCheckoutReturnFromUrl } from './services/paymentService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 
@@ -32,6 +36,7 @@ const App: React.FC = () => {
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [showBetaWelcome, setShowBetaWelcome] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [primaryProfile, setPrimaryProfile] = useState<UserProfile | null>(null);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [accessGate, setAccessGate] = useState<{
     reason: AccessBlockReason;
@@ -67,17 +72,19 @@ const App: React.FC = () => {
             window.history.replaceState({}, document.title, cleanUrl);
           }
         }
+        const primary = await getPrimaryUserProfile();
         const profile = await getUserProfile();
         if (!mounted) return;
-        if (profile.email) {
-          setSignedInEmail(profile.email);
+        if (primary.email) {
+          setSignedInEmail(primary.email);
         } else if (isStrictCloudPrivacyMode()) {
           // Wipe any pre-beta cached local personal data so nothing private shows before sign-in
           scrubSignedOutLocalData();
         }
+        setPrimaryProfile(primary);
         setUserProfile(profile);
         setAppState(AppState.LANDING);
-        log('INFO', 'App booted in frictionless mode', { email: profile.email || 'guest', tier: profile.tier });
+        log('INFO', 'App booted in frictionless mode', { email: primary.email || 'guest', tier: profile.tier });
 
         const hasAccepted = localStorage.getItem('fci_legal_accepted');
         if (!hasAccepted) setShowLegalModal(true);
@@ -86,8 +93,10 @@ const App: React.FC = () => {
         if (!hasSeenBeta && hasAccepted) setShowBetaWelcome(true);
       } catch (e) {
         log('ERROR', 'Initial session check failed', e);
+        const primary = await getPrimaryUserProfile();
         const profile = await getUserProfile();
         if (!mounted) return;
+        setPrimaryProfile(primary);
         setUserProfile(profile);
         setAppState(AppState.LANDING);
       }
@@ -112,8 +121,10 @@ const App: React.FC = () => {
           if (event === 'SIGNED_IN') {
             await syncGuestDataToCloud();
           }
-          const refreshed = await getUserProfile({ forceRefresh: true, authUser: sessionUser });
+          const primary = await getPrimaryUserProfile({ forceRefresh: true, authUser: sessionUser });
+          const refreshed = await getUserProfile({ authUser: sessionUser });
           if (!mounted) return;
+          setPrimaryProfile(primary);
           setUserProfile(refreshed);
         }, 0);
       } else if (event === 'SIGNED_OUT') {
@@ -123,8 +134,10 @@ const App: React.FC = () => {
         invalidateBetaAccessCache();
         window.setTimeout(async () => {
           if (!mounted) return;
-          const guestProfile = await getUserProfile({ forceRefresh: true, authUser: null });
+          const guestPrimary = await getPrimaryUserProfile({ forceRefresh: true, authUser: null });
+          const guestProfile = await getUserProfile({ authUser: null });
           if (!mounted) return;
+          setPrimaryProfile(guestPrimary);
           setUserProfile(guestProfile);
         }, 0);
       }
@@ -135,12 +148,54 @@ const App: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+    const unsubscribe = subscribeActiveFamilyChange(() => {
+      void (async () => {
+        try {
+          const primary = await getPrimaryUserProfile();
+          const refreshed = await getUserProfile();
+          if (!mounted) return;
+          setPrimaryProfile(primary);
+          setUserProfile(refreshed);
+        } catch (err) {
+          console.warn('Failed to refresh active family profile in App', err);
+        }
+      })();
+    });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (appState !== AppState.LANDING) return;
+    let mounted = true;
+    void (async () => {
+      try {
+        const primary = await getPrimaryUserProfile();
+        const refreshed = await getUserProfile();
+        if (!mounted) return;
+        setPrimaryProfile(primary);
+        setUserProfile(refreshed);
+      } catch (err) {
+        console.warn('Failed to sync profile on tab navigation', err);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [currentTab, appState]);
+
   const handleAuthSuccess = async () => {
     invalidateStorageCaches();
     invalidateBetaAccessCache();
     await syncGuestDataToCloud();
-    const profile = await getUserProfile({ forceRefresh: true });
-    setSignedInEmail(profile.email || null);
+    const primary = await getPrimaryUserProfile({ forceRefresh: true });
+    const profile = await getUserProfile();
+    setSignedInEmail(primary.email || null);
+    setPrimaryProfile(primary);
     setUserProfile(profile);
     setAccessGate(null);
     setAppState(AppState.LANDING);
@@ -151,7 +206,9 @@ const App: React.FC = () => {
     setSignedInEmail(null);
     await logoutUser();
     log('INFO', 'User logged out — returning to Guest Mode');
-    const guestProfile = await getUserProfile({ forceRefresh: true, authUser: null });
+    const guestPrimary = await getPrimaryUserProfile({ forceRefresh: true, authUser: null });
+    const guestProfile = await getUserProfile({ authUser: null });
+    setPrimaryProfile(guestPrimary);
     setUserProfile(guestProfile);
     setAccessGate(null);
     setAppState(AppState.LANDING);
@@ -173,7 +230,9 @@ const App: React.FC = () => {
   };
 
   const handleSubscriptionClose = async () => {
+    const primary = await getPrimaryUserProfile();
     const refreshed = await getUserProfile();
+    setPrimaryProfile(primary);
     setUserProfile(refreshed);
     setAppState(AppState.LANDING);
   };
@@ -205,6 +264,12 @@ const App: React.FC = () => {
       </>
     );
   }
+
+  const isUserSignedIn = Boolean(signedInEmail || primaryProfile?.email || userProfile?.email);
+  const ownerProfile = primaryProfile ?? userProfile;
+  const primaryAllergiesCount = parseProfileItemList(ownerProfile?.allergies).items.length;
+  const primaryMedicationsCount = parseProfileItemList(ownerProfile?.medications).items.length;
+  const showFamilySwitcher = isUserSignedIn || !isStrictCloudPrivacyMode();
 
   const renderTab = () => {
     switch (currentTab) {
@@ -239,7 +304,7 @@ const App: React.FC = () => {
       case AppTab.PROFILE:
         return (
           <ProfileTab
-            initialProfile={userProfile}
+            initialProfile={ownerProfile}
             onShowSubscription={() => setAppState(AppState.SUBSCRIPTION)}
             onLogout={handleLogout}
             onRequestAuth={() => setAppState(AppState.AUTH)}
@@ -293,12 +358,21 @@ const App: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {showFamilySwitcher && (
+              <FamilyProfileSwitcher
+                isSignedIn={isUserSignedIn}
+                primaryName={ownerProfile?.username || 'Me'}
+                primaryAllergiesCount={primaryAllergiesCount}
+                primaryMedicationsCount={primaryMedicationsCount}
+                onManageFamily={() => setCurrentTab(AppTab.PROFILE)}
+              />
+            )}
             {!isSupabaseConfigured && (
-              <span className="text-[10px] font-bold text-teal-200 border border-teal-400/35 px-2 py-1 rounded-full bg-teal-400/10 whitespace-nowrap">
+              <span className="hidden sm:inline-flex text-[10px] font-bold text-teal-200 border border-teal-400/35 px-2 py-1 rounded-full bg-teal-400/10 whitespace-nowrap">
                 LOCAL VAULT
               </span>
             )}
-            {isSupabaseConfigured && !signedInEmail && !userProfile?.email && (
+            {isSupabaseConfigured && !isUserSignedIn && (
               <button
                 type="button"
                 onClick={() => setAppState(AppState.AUTH)}
@@ -312,7 +386,7 @@ const App: React.FC = () => {
                 {userProfile.tier}
               </span>
             )}
-            <div className="text-[10px] font-bold tracking-wider text-slate-300 bg-white/5 px-2 py-1 rounded-full border border-white/15 whitespace-nowrap">
+            <div className="hidden sm:block text-[10px] font-bold tracking-wider text-slate-300 bg-white/5 px-2 py-1 rounded-full border border-white/15 whitespace-nowrap">
               V2.0
             </div>
           </div>

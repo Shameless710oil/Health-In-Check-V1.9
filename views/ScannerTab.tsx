@@ -8,6 +8,11 @@ import ProductCompareModal from '../components/ProductCompareModal';
 import { runOCRAgent, runAnalysisAgent } from '../services/geminiService';
 import { fetchRealRecalls } from '../services/recallService';
 import { getHistory, saveReport, getUserProfile } from '../services/storageService';
+import {
+  FAMILY_AVATAR_STYLES,
+  setActiveFamilyMemberId,
+  subscribeActiveFamilyChange,
+} from '../services/familyProfileService';
 import { canPerformAction, incrementUsage, AccessBlockReason } from '../services/authService';
 import { getFriendlyFirstName, parseProfileItemList } from '../services/profileHelpers';
 import { computePantryInsights, PantryGrade } from '../services/insightsEngine';
@@ -67,6 +72,15 @@ const getGradeBadgeStyle = (grade: PantryGrade | null): string => {
   }
 };
 
+function formatScreenedForLabel(profile: UserProfile | null): string | undefined {
+  if (!profile?.activeFamilyMemberId || !profile.activeFamilyMemberName) {
+    return undefined;
+  }
+  return profile.activeFamilyRelationship
+    ? `${profile.activeFamilyMemberName} (${profile.activeFamilyRelationship})`
+    : profile.activeFamilyMemberName;
+}
+
 const ScannerTab: React.FC<ScannerTabProps> = ({
   onShowSubscription,
   onAccessBlocked,
@@ -74,6 +88,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
 }) => {
   const [appState, setAppState] = useState<AppState>(AppState.LANDING);
   const [report, setReport] = useState<AnalysisReport | null>(null);
+  const [reportScreenedForLabel, setReportScreenedForLabel] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -105,15 +120,40 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
   }, [history, report]);
 
   useEffect(() => {
+    let active = true;
     const loadData = async () => {
       setLoadingHistory(true);
       const [data, profile] = await Promise.all([getHistory(), getUserProfile()]);
+      if (!active) return;
       setHistory(data);
       setUserProfile(profile);
       setLoadingHistory(false);
     };
-    loadData();
+    void loadData();
+    return () => {
+      active = false;
+    };
   }, [appState]);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeActiveFamilyChange(() => {
+      void (async () => {
+        try {
+          const refreshed = await getUserProfile();
+          if (active) {
+            setUserProfile(refreshed);
+          }
+        } catch (err) {
+          console.warn('Failed to refresh active family profile in ScannerTab', err);
+        }
+      })();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const loadSafetyBulletin = async () => {
@@ -179,6 +219,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
 
       // Show report immediately while persisting to cloud history in background
       setReport(enrichedReport);
+      setReportScreenedForLabel(formatScreenedForLabel(profile));
       setAppState(AppState.REPORT);
       saveReport(enrichedReport).catch((e) => console.warn('Background saveReport failed:', e));
       incrementUsage('SCAN');
@@ -208,7 +249,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
     parsedMeds.isNone ||
     parsedMeds.items.length > 0;
 
-  const screeningLabel = (() => {
+  const screeningParts = (() => {
     const parts: string[] = [];
     if (parsedAllergies.items.length > 0) {
       parts.push(`${parsedAllergies.items.length} ${parsedAllergies.items.length === 1 ? 'allergy' : 'allergies'}`);
@@ -220,8 +261,17 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
     } else if (parsedMeds.isNone) {
       parts.push('no medications');
     }
-    return parts.length > 0 ? `Screening ${parts.join(' · ')}` : null;
+    return parts;
   })();
+
+  const screeningLabel = screeningParts.length > 0 ? `Screening ${screeningParts.join(' · ')}` : null;
+
+  const isFamilyMemberActive = Boolean(userProfile?.activeFamilyMemberId);
+  const activeScreenedForLabel = formatScreenedForLabel(userProfile);
+  const activeFamilyStyle =
+    userProfile?.activeFamilyAvatarColor && FAMILY_AVATAR_STYLES[userProfile.activeFamilyAvatarColor]
+      ? FAMILY_AVATAR_STYLES[userProfile.activeFamilyAvatarColor]
+      : FAMILY_AVATAR_STYLES.sky;
 
   const renderContent = () => {
     if (showSystemInfo) return <SystemInfo onBack={() => setShowSystemInfo(false)} />;
@@ -231,18 +281,48 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
         return (
           <div className="flex flex-col items-center justify-center pt-10 px-6 pb-24 animate-fade-in">
             
-            {/* PERSONALIZED WELCOME GREETING */}
+            {/* PERSONALIZED WELCOME GREETING / ACTIVE FAMILY SCREENING BANNER */}
             <div className="w-full max-w-md mb-6 text-center space-y-2">
-              <p className="text-sm font-bold text-emerald-300">
-                {friendlyFirstName
-                  ? `Welcome back, ${friendlyFirstName}`
-                  : 'Welcome to Health-In-Check — add your name in Profile to personalize'}
-              </p>
-              {hasProfileChecks && screeningLabel && (
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{screeningLabel}</span>
+              {isFamilyMemberActive && activeScreenedForLabel ? (
+                <div
+                  role="status"
+                  data-testid="scanner-active-family-banner"
+                  className={`rounded-2xl bg-slate-900/95 border border-white/20 ring-1 ${activeFamilyStyle.ring} px-4 py-3 text-left flex flex-wrap items-center justify-between gap-2.5 shadow-lg`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      aria-hidden="true"
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeFamilyStyle.dot}`}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-100 leading-snug">
+                        Screening for {activeScreenedForLabel}
+                        {screeningParts.length > 0 ? ` · ${screeningParts.join(' · ')}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveFamilyMemberId(null)}
+                    className="text-[11px] font-bold text-emerald-300 hover:text-emerald-200 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 px-2.5 py-1 rounded-full whitespace-nowrap transition-colors shrink-0"
+                  >
+                    Switch back to Me
+                  </button>
                 </div>
+              ) : (
+                <>
+                  <p className="text-sm font-bold text-emerald-300">
+                    {friendlyFirstName
+                      ? `Welcome back, ${friendlyFirstName}`
+                      : 'Welcome to Health-In-Check — add your name in Profile to personalize'}
+                  </p>
+                  {hasProfileChecks && screeningLabel && (
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{screeningLabel}</span>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -424,7 +504,15 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
               ) : (
                 <div className="space-y-4">
                   {history.map((entry) => (
-                    <button key={entry.id} onClick={() => { setReport(entry.report); setAppState(AppState.REPORT); }} className="w-full p-6 rounded-[2rem] glass hover:glass-bright transition-all flex items-center justify-between group border-white/10 shadow-xl">
+                    <button
+                      key={entry.id}
+                      onClick={() => {
+                        setReport(entry.report);
+                        setReportScreenedForLabel(undefined);
+                        setAppState(AppState.REPORT);
+                      }}
+                      className="w-full p-6 rounded-[2rem] glass hover:glass-bright transition-all flex items-center justify-between group border-white/10 shadow-xl"
+                    >
                       <div className="text-left">
                         <div className="font-black text-white text-lg group-hover:text-emerald-400 transition-colors italic leading-none mb-2">{entry.report.product_name || "Unknown"}</div>
                         <div className="text-[10px] text-slate-500 uppercase font-black tracking-[0.2em]">{new Date(entry.date).toDateString()}</div>
@@ -444,7 +532,15 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
       case AppState.SCANNING:
         return (
           <div className="pt-8 px-6 pb-24 animate-fade-in">
-            <div className="mb-10"><button onClick={() => setAppState(AppState.LANDING)} className="text-slate-400 text-xs font-bold tracking-wide hover:text-white transition-colors">← Back</button></div>
+            <div className="mb-10 flex flex-wrap items-center justify-between gap-2">
+              <button onClick={() => setAppState(AppState.LANDING)} className="text-slate-400 text-xs font-bold tracking-wide hover:text-white transition-colors">← Back</button>
+              {isFamilyMemberActive && activeScreenedForLabel && (
+                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/95 border border-white/20 ring-1 ${activeFamilyStyle.ring} text-[11px] font-bold text-slate-100`}>
+                  <span aria-hidden="true" className={`w-2 h-2 rounded-full ${activeFamilyStyle.dot}`} />
+                  <span>Screening for {activeScreenedForLabel}</span>
+                </span>
+              )}
+            </div>
             <Scanner onScanStart={handleScanStart} onScanComplete={handleScanComplete} onScanError={(msg) => setError(msg)} />
             {error && <div className="mt-10 p-6 glass border-red-500/40 text-red-300 rounded-[2rem] text-xs font-black text-center uppercase tracking-widest leading-loose animate-pulse">{error}</div>}
           </div>
@@ -473,6 +569,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
           <div className="pt-10 px-6">
             <Report
               report={report}
+              screenedForLabel={reportScreenedForLabel ?? activeScreenedForLabel}
               onReset={() => setAppState(AppState.LANDING)}
               onHome={() => setAppState(AppState.LANDING)}
               onCompareClick={

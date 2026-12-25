@@ -1,8 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { fetchRealRecalls } from '../services/recallService';
 import { getUserProfile } from '../services/storageService';
+import {
+  FAMILY_AVATAR_STYLES,
+  setActiveFamilyMemberId,
+  subscribeActiveFamilyChange,
+} from '../services/familyProfileService';
 import { parseProfileItemList } from '../services/profileHelpers';
-import { RecallFeedItem } from '../types';
+import { RecallFeedItem, UserProfile } from '../types';
 import {
   Siren,
   RefreshCcw,
@@ -103,6 +108,7 @@ const RecallsTab: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('All');
   const [userAllergies, setUserAllergies] = useState<string[]>([]);
+  const [activeProfile, setActiveProfile] = useState<UserProfile | null>(null);
 
   useEffect(() => {
     loadRecalls(false);
@@ -114,15 +120,23 @@ const RecallsTab: React.FC = () => {
       try {
         const profile = await getUserProfile();
         if (!active) return;
+        setActiveProfile(profile);
         const parsed = parseProfileItemList(profile?.allergies);
         setUserAllergies(parsed.isNone ? [] : parsed.items);
       } catch {
-        if (active) setUserAllergies([]);
+        if (active) {
+          setActiveProfile(null);
+          setUserAllergies([]);
+        }
       }
     };
-    loadProfileAllergies();
+    void loadProfileAllergies();
+    const unsubscribe = subscribeActiveFamilyChange(() => {
+      void loadProfileAllergies();
+    });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -180,6 +194,17 @@ const RecallsTab: React.FC = () => {
     });
   }, [recalls, searchQuery, riskFilter]);
 
+  const activeFamilyName = activeProfile?.activeFamilyMemberId
+    ? activeProfile.activeFamilyMemberName || activeProfile.username || null
+    : null;
+  const activeFamilyRelationship = activeProfile?.activeFamilyMemberId
+    ? activeProfile.activeFamilyRelationship
+    : undefined;
+  const activeFamilyStyle =
+    activeProfile?.activeFamilyAvatarColor && FAMILY_AVATAR_STYLES[activeProfile.activeFamilyAvatarColor]
+      ? FAMILY_AVATAR_STYLES[activeProfile.activeFamilyAvatarColor]
+      : FAMILY_AVATAR_STYLES.sky;
+
   const getRiskColor = (level: string) => {
     switch (level) {
       case 'Critical':
@@ -231,6 +256,33 @@ const RecallsTab: React.FC = () => {
         </button>
       </div>
 
+      {/* Active Family Member Banner */}
+      {activeFamilyName && (
+        <div
+          role="status"
+          data-testid="recalls-active-family-banner"
+          className={`mb-5 rounded-2xl bg-slate-900/95 border border-white/20 ring-1 ${activeFamilyStyle.ring} px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-lg`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              aria-hidden="true"
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeFamilyStyle.dot}`}
+            />
+            <span className="text-xs font-extrabold text-slate-100">
+              Screening recalls for {activeFamilyName}
+              {activeFamilyRelationship ? ` (${activeFamilyRelationship})` : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveFamilyMemberId(null)}
+            className="text-[11px] font-bold text-emerald-300 hover:text-emerald-200 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 px-2.5 py-1 rounded-full whitespace-nowrap transition-colors shrink-0"
+          >
+            Switch back to Me
+          </button>
+        </div>
+      )}
+
       {/* Allergy Profile Alert Summary Banner */}
       {allergyMatchedSummary.count > 0 && (
         <div
@@ -241,7 +293,8 @@ const RecallsTab: React.FC = () => {
           <div>
             <h3 className="text-rose-100 font-extrabold text-sm">
               Allergy Profile Alert: {allergyMatchedSummary.count} live FDA recall
-              {allergyMatchedSummary.count === 1 ? ' matches' : 's match'} your profile
+              {allergyMatchedSummary.count === 1 ? ' matches' : 's match'}{' '}
+              {activeFamilyName ? `${activeFamilyName}'s profile` : 'your profile'}
             </h3>
             <p className="text-rose-200 text-xs mt-1 leading-relaxed">
               Matched declared allergen{allergyMatchedSummary.allergens.length === 1 ? '' : 's'}:{' '}
@@ -371,7 +424,11 @@ const RecallsTab: React.FC = () => {
                   <div className="px-4 py-2 bg-rose-950/90 border-b border-rose-500/40 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-100">
                       <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                      <span>Matches Your Allergy Profile</span>
+                      <span>
+                        {activeFamilyName
+                          ? `Matches ${activeFamilyName}'s Allergy Profile`
+                          : 'Matches Your Allergy Profile'}
+                      </span>
                     </span>
                     <span className="text-[11px] font-bold text-rose-200">
                       {matchedAllergies.join(', ')}

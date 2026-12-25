@@ -20,7 +20,8 @@ import {
   ArrowLeftRight,
   Calculator,
   Footprints,
-  Repeat
+  Repeat,
+  Users
 } from 'lucide-react';
 import { KNOWLEDGE_BASE, SAMPLE_QUOTES } from '../constants';
 import { shareOrDownloadReportCard } from '../services/shareCardService';
@@ -32,6 +33,7 @@ export interface ReportProps {
   onNewScan?: () => void;
   onShowSubscription?: () => void;
   onCompareClick?: () => void;
+  screenedForLabel?: string;
 }
 
 const NOVA_META: Record<
@@ -231,7 +233,8 @@ const Report: React.FC<ReportProps> = ({
   onReset,
   onHome,
   onNewScan,
-  onCompareClick
+  onCompareClick,
+  screenedForLabel
 }) => {
   const [randomQuote, setRandomQuote] = useState('');
   const [simulatedRecalls, setSimulatedRecalls] = useState<Recall[]>([]);
@@ -337,6 +340,17 @@ const Report: React.FC<ReportProps> = ({
           <h2 className="text-[12px] font-black uppercase tracking-[0.6em] text-slate-950/60 mb-3">
             Metabolic Integrity Index
           </h2>
+          {screenedForLabel && (
+            <div className="mb-3 flex justify-center">
+              <span
+                data-testid="report-screened-for-badge"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-sky-300/60 bg-slate-950/90 text-sky-200 text-xs font-extrabold tracking-wide shadow-lg"
+              >
+                <Users aria-hidden="true" className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span>Screened for {screenedForLabel}</span>
+              </span>
+            </div>
+          )}
           {novaInfo && (
             <div className="mb-4 flex justify-center">
               <span
