@@ -1,6 +1,15 @@
 import { HistoryEntry, AnalysisReport, UserProfile, UserTier, DailyFoodLog, HealthGoal } from '../types';
 import { supabase, isSupabaseConfigured, supabaseUrl } from './supabaseClient';
 import { isLocalSandboxAllowed } from './paymentService';
+import {
+  FAMILY_LOCAL_VAULT_KEY,
+  clearFamilyProfileState,
+  getActiveFamilyMemberId,
+  invalidateFamilyProfileCache,
+  listFamilyMembers,
+  setActiveFamilyMemberId,
+  syncFamilySessionUser,
+} from './familyProfileService';
 
 const STORAGE_KEY = 'fci_scan_history';
 const AUTH_KEY = 'fci_auth_user';
@@ -183,6 +192,16 @@ export function invalidateStorageCaches(): void {
   cachedCloudProfile = null;
   cachedCloudHistory = null;
   cachedCloudFoodLogs.clear();
+  invalidateFamilyProfileCache();
+}
+
+function stripFamilyOverlay(profile: UserProfile): UserProfile {
+  const cleaned: UserProfile = { ...profile };
+  delete cleaned.activeFamilyMemberId;
+  delete cleaned.activeFamilyMemberName;
+  delete cleaned.activeFamilyRelationship;
+  delete cleaned.activeFamilyAvatarColor;
+  return cleaned;
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -229,7 +248,7 @@ export function scrubSignedOutLocalData(): void {
   clearLocalUserData({ clearSupabaseAuthTokens: false });
 }
 
-export const getUserProfile = async (opts?: {
+export const getPrimaryUserProfile = async (opts?: {
   forceRefresh?: boolean;
   authUser?: { id: string; email?: string | null } | null;
 }): Promise<UserProfile> => {
@@ -251,6 +270,7 @@ export const getUserProfile = async (opts?: {
     try {
       const user = opts?.authUser !== undefined ? opts.authUser : await getFastSessionUser();
       if (user) {
+        syncFamilySessionUser(user.id);
         const now = Date.now();
         if (
           !opts?.forceRefresh &&
@@ -287,6 +307,7 @@ export const getUserProfile = async (opts?: {
           return { ...DEFAULT_PROFILE, email: user.email || '', username: 'User' };
         }
       } else if (strictPrivacy) {
+        syncFamilySessionUser(null);
         // Privacy guard: never expose cached local profile data before sign-in
         return { ...DEFAULT_PROFILE };
       }
@@ -317,14 +338,53 @@ export const getUserProfile = async (opts?: {
   return checked.profile;
 };
 
+export const getUserProfile = async (opts?: {
+  forceRefresh?: boolean;
+  authUser?: { id: string; email?: string | null } | null;
+}): Promise<UserProfile> => {
+  const primary = await getPrimaryUserProfile(opts);
+  const activeId = getActiveFamilyMemberId();
+  if (!activeId) {
+    return primary;
+  }
+
+  const members = await listFamilyMembers({
+    forceRefresh: opts?.forceRefresh,
+    authUser: opts?.authUser,
+  });
+  const activeMember = members.find((m) => m.id === activeId);
+  if (!activeMember) {
+    setActiveFamilyMemberId(null);
+    return primary;
+  }
+
+  return {
+    ...primary,
+    username: activeMember.name,
+    age: activeMember.age,
+    weight: activeMember.weight,
+    height: activeMember.height,
+    allergies: activeMember.allergies,
+    medications: activeMember.medications,
+    dislikedFoods: activeMember.dislikedFoods,
+    activityLevel: activeMember.activityLevel,
+    goal: activeMember.goal,
+    activeFamilyMemberId: activeMember.id,
+    activeFamilyMemberName: activeMember.name,
+    activeFamilyRelationship: activeMember.relationship,
+    activeFamilyAvatarColor: activeMember.avatarColor,
+  };
+};
+
 export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
+  const cleanedProfile = stripFamilyOverlay(profile);
   const mockSession = localStorage.getItem(MOCK_SESSION_KEY);
   const strictPrivacy = isStrictCloudPrivacyMode();
 
   if (!(mockSession && isLocalSandboxAllowed()) && isSupabaseConfigured) {
     const user = await getFastSessionUser();
     if (user) {
-      const patch = userProfileToDbPatch(profile);
+      const patch = userProfileToDbPatch(cleanedProfile);
       const { error } = await supabase
         .from('profiles')
         .update(patch)
@@ -335,7 +395,7 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
       }
       cachedCloudProfile = {
         userId: user.id,
-        profile: { ...profile, email: profile.email || user.email || '' },
+        profile: { ...cleanedProfile, email: cleanedProfile.email || user.email || '' },
         fetchedAt: Date.now()
       };
       if (strictPrivacy) {
@@ -348,9 +408,9 @@ export const saveUserProfile = async (profile: UserProfile): Promise<void> => {
     }
   }
 
-  localStorage.setItem(AUTH_KEY, JSON.stringify(profile));
-  if (profile.email) {
-    localStorage.setItem(`${AUTH_KEY}_${profile.email}`, JSON.stringify(profile));
+  localStorage.setItem(AUTH_KEY, JSON.stringify(cleanedProfile));
+  if (cleanedProfile.email) {
+    localStorage.setItem(`${AUTH_KEY}_${cleanedProfile.email}`, JSON.stringify(cleanedProfile));
   }
 };
 
@@ -739,10 +799,12 @@ export const syncGuestDataToCloud = async (): Promise<void> => {
 
 export const clearLocalUserData = (opts?: { clearSupabaseAuthTokens?: boolean }): void => {
   invalidateStorageCaches();
+  clearFamilyProfileState();
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(AUTH_KEY);
   localStorage.removeItem(FOOD_LOG_KEY);
   localStorage.removeItem(MOCK_SESSION_KEY);
+  localStorage.removeItem(FAMILY_LOCAL_VAULT_KEY);
 
   const keysToDelete: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {

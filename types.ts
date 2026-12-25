@@ -142,6 +142,10 @@ export interface UsageStats {
   generationsCount: number;
 }
 
+export type FamilyRelationship = 'Child' | 'Partner' | 'Parent' | 'Other';
+
+export type FamilyAvatarColor = 'emerald' | 'sky' | 'violet' | 'amber' | 'rose' | 'teal';
+
 export interface UserProfile {
   // Auth Info
   email: string;
@@ -159,7 +163,32 @@ export interface UserProfile {
   dislikedFoods?: string;
   activityLevel: 'Sedentary' | 'Lightly Active' | 'Moderately Active' | 'Very Active';
   goal: HealthGoal;
+
+  // Active Family Member Overlay (transient session state)
+  activeFamilyMemberId?: string | null;
+  activeFamilyMemberName?: string;
+  activeFamilyRelationship?: FamilyRelationship;
+  activeFamilyAvatarColor?: FamilyAvatarColor;
 }
+
+export interface FamilyMember {
+  id: string;
+  name: string;
+  relationship: FamilyRelationship;
+  avatarColor: FamilyAvatarColor;
+  age: number | '';
+  weight: number | '';
+  height: string;
+  allergies: string;
+  medications: string;
+  dislikedFoods: string;
+  activityLevel: UserProfile['activityLevel'];
+  goal: HealthGoal;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type FamilyMemberInput = Omit<FamilyMember, 'id' | 'createdAt' | 'updatedAt'>;
 
 export interface MealRecommendation {
   name: string;
