@@ -25,7 +25,7 @@ import {
   isStrictCloudPrivacyMode,
   scrubSignedOutLocalData
 } from './services/storageService';
-import { subscribeActiveFamilyChange } from './services/familyProfileService';
+import { clearFamilyProfileState, subscribeActiveFamilyChange } from './services/familyProfileService';
 import { parseProfileItemList } from './services/profileHelpers';
 import { verifyCheckoutReturnFromUrl } from './services/paymentService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
@@ -131,6 +131,7 @@ const App: React.FC = () => {
         setSignedInEmail(null);
         setAccessGate(null);
         invalidateStorageCaches();
+        clearFamilyProfileState();
         invalidateBetaAccessCache();
         window.setTimeout(async () => {
           if (!mounted) return;

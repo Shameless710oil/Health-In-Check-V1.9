@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { runFitnessAgent } from '../services/geminiService';
 import { WorkoutRecommendation, UserProfile } from '../types';
 import { getUserProfile } from '../services/storageService';
+import { subscribeActiveFamilyChange } from '../services/familyProfileService';
 import { canPerformAction, incrementUsage, AccessBlockReason } from '../services/authService';
 import { Dumbbell, Activity, Flame, Timer, Play, ChevronDown, ChevronUp, Zap, HelpCircle } from 'lucide-react';
 import { SAMPLE_QUOTES } from '../constants';
@@ -22,11 +23,25 @@ const FitnessTab: React.FC<FitnessTabProps> = ({ onShowSubscription, onAccessBlo
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
 
   useEffect(() => {
+    let active = true;
     const loadProfile = async () => {
-      const p = await getUserProfile();
-      setProfile(p);
+      try {
+        const p = await getUserProfile();
+        if (active) {
+          setProfile(p);
+        }
+      } catch (err) {
+        console.warn('Failed to refresh active family profile in FitnessTab', err);
+      }
     };
-    loadProfile();
+    void loadProfile();
+    const unsubscribe = subscribeActiveFamilyChange(() => {
+      void loadProfile();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const generateWorkout = async () => {
@@ -40,12 +55,13 @@ const FitnessTab: React.FC<FitnessTabProps> = ({ onShowSubscription, onAccessBlo
       return;
     }
 
-    if (!profile) return;
+    const activeProfile = (await getUserProfile()) || profile;
+    if (!activeProfile) return;
 
     setLoading(true);
     setExpandedIndex(null);
     try {
-      const data = await runFitnessAgent(profile);
+      const data = await runFitnessAgent(activeProfile);
       incrementUsage('GENERATE');
       setWorkout(data);
     } catch (e: any) {

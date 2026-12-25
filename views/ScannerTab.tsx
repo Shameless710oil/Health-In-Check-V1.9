@@ -569,7 +569,7 @@ const ScannerTab: React.FC<ScannerTabProps> = ({
           <div className="pt-10 px-6">
             <Report
               report={report}
-              screenedForLabel={reportScreenedForLabel ?? activeScreenedForLabel}
+              screenedForLabel={reportScreenedForLabel}
               onReset={() => setAppState(AppState.LANDING)}
               onHome={() => setAppState(AppState.LANDING)}
               onCompareClick={

@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import FamilyProfileSwitcher from '../components/FamilyProfileSwitcher';
 import ScannerTab from '../views/ScannerTab';
 import RecallsTab from '../views/RecallsTab';
+import FitnessTab from '../views/FitnessTab';
 import Report from '../components/Report';
 import {
   clearFamilyProfileState,
@@ -13,7 +14,7 @@ import {
   setActiveFamilyMemberId,
   subscribeActiveFamilyChange,
 } from '../services/familyProfileService';
-import { saveUserProfile } from '../services/storageService';
+import { saveReport, saveUserProfile } from '../services/storageService';
 import { clearRecallCache } from '../services/recallService';
 import { AnalysisReport, FamilyMemberInput, UserTier } from '../types';
 
@@ -313,5 +314,63 @@ describe('FamilyProfileSwitcher & Active Screening UI', () => {
     expect(screen.getByTestId('report-screened-for-badge')).toHaveTextContent(
       /Screened for Maya \(Child\)/i
     );
+  });
+
+  it('omits Screened for badge when opening a historical Self scan while a family member is active', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ recalls: [] }),
+      })
+    );
+
+    await saveReport({
+      ...SAMPLE_REPORT,
+      product_name: 'Historical Peanut Bar',
+      allergy_warnings: [],
+    });
+
+    const maya = await createFamilyMember(MAYA_CHILD);
+    setActiveFamilyMemberId(maya.id);
+
+    render(<ScannerTab onShowSubscription={vi.fn()} />);
+
+    const historyButton = await screen.findByRole('button', { name: /Historical Peanut Bar/i });
+    fireEvent.click(historyButton);
+
+    expect(await screen.findByText(/Metabolic Integrity Index/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('report-screened-for-badge')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Screened for Maya/i)).not.toBeInTheDocument();
+  });
+
+  it('refreshes FitnessTab goal and activity level live when switching active family member', async () => {
+    await saveUserProfile({
+      email: 'jordan@example.com',
+      username: 'Jordan Rivera',
+      tier: UserTier.FREE,
+      age: 35,
+      weight: 170,
+      height: "5'9\"",
+      allergies: 'Dairy',
+      medications: 'None',
+      dislikedFoods: '',
+      activityLevel: 'Sedentary',
+      goal: 'Weight Loss',
+    });
+
+    const sam = await createFamilyMember(SAM_PARTNER);
+
+    render(<FitnessTab onShowSubscription={vi.fn()} />);
+
+    expect((await screen.findAllByText('Weight Loss')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Sedentary')).toBeInTheDocument();
+
+    act(() => {
+      setActiveFamilyMemberId(sam.id);
+    });
+
+    expect((await screen.findAllByText('Endurance')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Moderately Active')).toBeInTheDocument();
   });
 });
