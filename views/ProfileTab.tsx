@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import DOMPurify from 'dompurify';
 import { UserProfile, HealthGoal } from '../types';
-import { getUserProfile, saveUserProfile, isStrictCloudPrivacyMode } from '../services/storageService';
+import { getPrimaryUserProfile, getUserProfile, saveUserProfile, isStrictCloudPrivacyMode } from '../services/storageService';
 import { deleteCurrentAccount } from '../services/authService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import {
@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import LegalModal from '../components/LegalModal';
 import BetaFeedbackModal from '../components/BetaFeedbackModal';
+import FamilyMembersSection from '../components/FamilyMembersSection';
 
 const GOALS: HealthGoal[] = ['General Health', 'Weight Loss', 'Muscle Gain', 'Endurance', 'Tone & Sculpt'];
 const ACTIVITY_LEVELS = ['Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'];
@@ -69,7 +70,9 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
   onRequestAuth,
   initialProfile
 }) => {
-  const [profile, setProfile] = useState<UserProfile | null>(initialProfile ?? null);
+  const safeInitialProfile =
+    initialProfile && !initialProfile.activeFamilyMemberId ? initialProfile : null;
+  const [profile, setProfile] = useState<UserProfile | null>(safeInitialProfile);
   const [saved, setSaved] = useState(false);
   const [savedSummary, setSavedSummary] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -82,9 +85,9 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const initialAllergies = parseProfileItemList(initialProfile?.allergies);
-  const initialMeds = parseProfileItemList(initialProfile?.medications);
-  const initialDislikes = parseProfileItemList(initialProfile?.dislikedFoods);
+  const initialAllergies = parseProfileItemList(safeInitialProfile?.allergies);
+  const initialMeds = parseProfileItemList(safeInitialProfile?.medications);
+  const initialDislikes = parseProfileItemList(safeInitialProfile?.dislikedFoods);
 
   const [allergyItems, setAllergyItems] = useState<string[]>(initialAllergies.items);
   const [noAllergies, setNoAllergies] = useState<boolean>(initialAllergies.isNone);
@@ -106,7 +109,15 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
     let active = true;
     const loadProfile = async () => {
       try {
-        const p = await getUserProfile();
+        let loadOwnerProfile = getUserProfile;
+        try {
+          if (typeof getPrimaryUserProfile === 'function') {
+            loadOwnerProfile = getPrimaryUserProfile;
+          }
+        } catch {
+          loadOwnerProfile = getUserProfile;
+        }
+        const p = await loadOwnerProfile();
         if (!active || dirtyRef.current) return;
         setProfile(p);
         const parsedAllergies = parseProfileItemList(p.allergies);
@@ -722,6 +733,8 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
               </button>
             )}
           </div>
+
+          <FamilyMembersSection primaryName={profile.username || 'Me'} />
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
             <div>
