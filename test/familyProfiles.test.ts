@@ -22,6 +22,8 @@ import {
   getUserProfile,
   saveUserProfile,
 } from '../services/storageService';
+import { activateVerifiedTier } from '../services/paymentService';
+import { updateUserTier } from '../services/authService';
 import { FamilyMemberInput, UserTier } from '../types';
 
 const SAMPLE_CHILD: FamilyMemberInput = {
@@ -457,5 +459,60 @@ describe('Family Profiles Service & Active Profile Switching Engine', () => {
     expect(sql).toContain('(select auth.uid()) = user_id');
     expect(sql).toContain("default 'Moderately Active'");
     expect(sql).toContain("'Sedentary', 'Lightly Active', 'Moderately Active', 'Very Active'");
+  });
+
+  it('preserves primary owner profile when activateVerifiedTier or updateUserTier runs while a family member is active', async () => {
+    await saveUserProfile({
+      email: 'jordan@example.com',
+      username: 'Jordan Rivera',
+      tier: UserTier.FREE,
+      age: 36,
+      weight: 182,
+      height: "5'11\"",
+      allergies: 'Shellfish',
+      medications: 'Lisinopril',
+      dislikedFoods: 'Tofu',
+      activityLevel: 'Lightly Active',
+      goal: 'Weight Loss',
+    });
+
+    const leo = await createFamilyMember(SAMPLE_CHILD);
+    setActiveFamilyMemberId(leo.id);
+
+    // 1. Checkout verification / activateVerifiedTier while Leo is active
+    const passProfile = await activateVerifiedTier(UserTier.PASS, 'cs_live_test_777');
+    expect(passProfile.tier).toBe(UserTier.PASS);
+    expect(passProfile.username).toBe('Jordan Rivera');
+    expect(passProfile.allergies).toBe('Shellfish');
+
+    const primaryAfterPass = await getPrimaryUserProfile();
+    expect(primaryAfterPass.username).toBe('Jordan Rivera');
+    expect(primaryAfterPass.age).toBe(36);
+    expect(primaryAfterPass.allergies).toBe('Shellfish');
+    expect(primaryAfterPass.medications).toBe('Lisinopril');
+    expect(primaryAfterPass.dislikedFoods).toBe('Tofu');
+    expect(primaryAfterPass.tier).toBe(UserTier.PASS);
+    expect(primaryAfterPass.stripeSessionId).toBe('cs_live_test_777');
+
+    // Active overlaid profile still reflects Leo + owner's upgraded PASS tier
+    const activeAfterPass = await getUserProfile();
+    expect(activeAfterPass.username).toBe('Leo');
+    expect(activeAfterPass.allergies).toBe('Peanuts, Tree Nuts');
+    expect(activeAfterPass.tier).toBe(UserTier.PASS);
+
+    // 2. authService.updateUserTier while Leo is still active
+    await updateUserTier(UserTier.STANDARD);
+
+    const primaryAfterStandard = await getPrimaryUserProfile();
+    expect(primaryAfterStandard.username).toBe('Jordan Rivera');
+    expect(primaryAfterStandard.age).toBe(36);
+    expect(primaryAfterStandard.allergies).toBe('Shellfish');
+    expect(primaryAfterStandard.medications).toBe('Lisinopril');
+    expect(primaryAfterStandard.tier).toBe(UserTier.STANDARD);
+
+    const activeAfterStandard = await getUserProfile();
+    expect(activeAfterStandard.username).toBe('Leo');
+    expect(activeAfterStandard.allergies).toBe('Peanuts, Tree Nuts');
+    expect(activeAfterStandard.tier).toBe(UserTier.STANDARD);
   });
 });

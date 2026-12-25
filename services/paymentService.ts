@@ -1,5 +1,5 @@
 import { UserProfile, UserTier } from '../types';
-import { getUserProfile, saveUserProfile } from './storageService';
+import { getPrimaryUserProfile, saveUserProfile } from './storageService';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -119,7 +119,7 @@ export async function activateVerifiedTier(
   sessionId?: string,
   nowMs: number = Date.now()
 ): Promise<UserProfile> {
-  const current = await getUserProfile();
+  const current = await getPrimaryUserProfile();
   const updated: UserProfile = {
     ...current,
     tier,

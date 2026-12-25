@@ -1,7 +1,7 @@
 import { UserTier, UsageStats } from '../types';
 import { PLANS } from '../constants';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
-import { getUserProfile, saveUserProfile, clearLocalUserData } from './storageService';
+import { getPrimaryUserProfile, getUserProfile, saveUserProfile, clearLocalUserData } from './storageService';
 import { isLocalSandboxAllowed } from './paymentService';
 
 const USAGE_KEY_PREFIX = 'fci_usage_';
@@ -319,7 +319,7 @@ export const getCurrentUser = async () => {
 export const getCurrentUserSession = getCurrentUser;
 
 export const updateUserTier = async (tier: UserTier) => {
-  const profile = await getUserProfile();
+  const profile = await getPrimaryUserProfile();
   const updated = { ...profile, tier };
   await saveUserProfile(updated);
 };
