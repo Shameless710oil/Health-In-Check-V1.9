@@ -16,7 +16,8 @@ import {
   Info,
   Search,
   X,
-  AlertTriangle
+  AlertTriangle,
+  ExternalLink
 } from 'lucide-react';
 
 type RiskFilter = 'All' | 'Critical' | 'High' | 'Moderate';
@@ -144,7 +145,7 @@ const RecallsTab: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchRealRecalls(10, { forceRefresh });
+      const data = await fetchRealRecalls(15, { forceRefresh });
       setRecalls(data);
       if (data.length === 0) {
         setError('Unable to load live FDA recalls right now. Check your connection and tap Retry.');
@@ -313,7 +314,7 @@ const RecallsTab: React.FC = () => {
         <div>
           <h4 className="text-red-300 font-bold text-sm mb-1">Stay Vigilant</h4>
           <p className="text-slate-300 text-xs leading-relaxed">
-            These alerts are fetched directly from official FDA enforcement reports. Always check specific lot codes on your products if you suspect a match.
+            These alerts combine same-day FDA Recall Safety Alerts with official weekly OpenFDA enforcement reports. Always check specific lot codes on your products if you suspect a match.
           </p>
         </div>
       </div>
@@ -438,8 +439,13 @@ const RecallsTab: React.FC = () => {
 
                 <div className="p-4 border-b border-slate-800/50 flex justify-between items-start gap-3">
                   <div className="min-w-0">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1">
-                      {item.date} · {item.product_type} · {item.id}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1">
+                      <span>{item.date} · {item.product_type} · {item.id}</span>
+                      {item.source === 'fda-daily' && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-200 border border-emerald-500/40 tracking-wider">
+                          Daily Alert
+                        </span>
+                      )}
                     </div>
                     <h3 className="font-bold text-white text-base leading-snug">
                       {item.brand_names || 'Various Brands'}
@@ -469,9 +475,20 @@ const RecallsTab: React.FC = () => {
 
                   <div className="bg-slate-900 rounded-lg p-3 border border-slate-800 flex gap-3">
                     <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                    <div>
+                    <div className="flex-1 min-w-0">
                       <div className="text-xs font-bold text-blue-300 mb-1">Action Required</div>
                       <div className="text-xs text-slate-300">{item.action_required}</div>
+                      {item.source_url && item.source_url.startsWith('https://') && (
+                        <a
+                          href={item.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 mt-2.5 text-xs font-bold text-emerald-300 hover:text-emerald-200 underline underline-offset-2"
+                        >
+                          <span>Official FDA Notice</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -483,7 +500,7 @@ const RecallsTab: React.FC = () => {
 
       <div className="mt-8 text-center">
         <p className="text-[10px] text-slate-400">
-          Source: Official OpenFDA Enforcement Reports
+          Source: Live FDA Daily Safety Alerts &amp; Official OpenFDA Enforcement Reports
         </p>
       </div>
     </div>

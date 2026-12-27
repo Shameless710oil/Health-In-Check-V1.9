@@ -57,6 +57,8 @@ export interface RecallFeedItem {
   risk_level: 'Critical' | 'High' | 'Moderate';
   description: string;
   action_required: string;
+  source?: 'fda-daily' | 'openfda';
+  source_url?: string;
 }
 
 export interface ScoreBreakdownItem {
