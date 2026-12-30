@@ -52,9 +52,12 @@ const LegalModal: React.FC<LegalModalProps> = ({ onAccept, isOpen, isViewOnly = 
               Close
             </button>
           ) : (
-            <div className="space-y-4">
-                <p className="text-xs text-center text-slate-500">
-                    By clicking "I Agree", you acknowledge that you have read and understood this disclaimer and release the author from liability.
+            <div className="space-y-3">
+                <div className="rounded-xl bg-sky-950/50 border border-sky-500/30 p-3 text-xs text-slate-200 leading-relaxed">
+                    <span className="font-bold text-sky-300">Third-Party AI Notice:</span> Food photos, ingredient text, and active profile preferences (goals, allergies, medications, disliked foods) are sent to <span className="font-semibold text-white">Google Gemini API</span> to generate your educational analysis. Health-In-Check is not a medical device.
+                </div>
+                <p className="text-xs text-center text-slate-400">
+                    By clicking "I Agree", you consent to this AI processing, acknowledge this disclaimer, and accept the Terms of Service &amp; Privacy Policy.
                 </p>
                 <button
                     onClick={onAccept}
@@ -65,7 +68,7 @@ const LegalModal: React.FC<LegalModalProps> = ({ onAccept, isOpen, isViewOnly = 
                 </button>
             </div>
           )}
-          <div className="text-center pt-1">
+          <div className="flex items-center justify-center gap-4 pt-1">
             <a
               href="/privacy.html"
               target="_blank"
@@ -73,6 +76,15 @@ const LegalModal: React.FC<LegalModalProps> = ({ onAccept, isOpen, isViewOnly = 
               className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline"
             >
               View Privacy Policy
+            </a>
+            <span className="text-slate-600 text-xs" aria-hidden="true">·</span>
+            <a
+              href="/terms.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-semibold text-sky-400 hover:text-sky-300 underline"
+            >
+              Terms of Service
             </a>
           </div>
         </div>

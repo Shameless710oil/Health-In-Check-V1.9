@@ -174,7 +174,7 @@ describe('Server-Side Auth Gate, Beta Allowlist/Code, Manual Cutoff & Google OAu
   it('AuthView offers Continue with Google OAuth alongside Email/Password backup', () => {
     render(<AuthView onAuthSuccess={vi.fn()} onBackToGuest={vi.fn()} />);
     expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/you@example\.com/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/enter your email address/i)).toBeInTheDocument();
   });
 
   it('AccessGateModal renders Beta Access Code form on BETA_ACCESS_REQUIRED and Trial Paused on ACCESS_PAUSED', () => {

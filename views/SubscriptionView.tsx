@@ -55,7 +55,7 @@ const SubscriptionView: React.FC<SubscriptionViewProps> = ({ onClose }) => {
         setSandboxPendingTier(tier);
         setNotice(`Local dev environment detected. Use the Dev Sandbox button below to test ${PLANS[tier].name}.`);
       } else {
-        setNotice('Paid plans are coming soon via Google Play.');
+        setNotice('Free Beta Access is active — all current beta features are included at no charge.');
       }
     } finally {
       setLoadingTier(null);

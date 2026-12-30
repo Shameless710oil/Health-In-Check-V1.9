@@ -623,24 +623,33 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
               <ShieldAlert className="w-4 h-4" />
               View Legal Disclaimer
             </button>
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-3 gap-2 pt-1">
               <a
                 href="/privacy.html"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+                className="py-2.5 px-2 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1"
               >
-                <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
-                Privacy Policy
+                <ExternalLink className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span>Privacy</span>
+              </a>
+              <a
+                href="/terms.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 px-2 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1"
+              >
+                <ExternalLink className="w-3 h-3 text-sky-400 shrink-0" />
+                <span>Terms</span>
               </a>
               <a
                 href="/delete-account.html"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+                className="py-2.5 px-2 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1"
               >
-                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
-                Delete Data
+                <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                <span>Delete Data</span>
               </a>
             </div>
           </div>
@@ -1027,8 +1036,8 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
                 </>
               )}
 
-              <p className="text-[11px] text-slate-400">
-                *Each medication is checked individually for adverse food-drug interactions.
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                *For educational awareness only — not medical or pharmacy advice. Each medication is checked individually for general food–drug notes; always verify with your doctor or pharmacist.
               </p>
             </div>
 
@@ -1196,24 +1205,33 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Privacy &amp; Data
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <a
                   href="/privacy.html"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+                  className="py-2.5 px-2 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
-                  Privacy Policy
+                  <ExternalLink className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span>Privacy</span>
+                </a>
+                <a
+                  href="/terms.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-2 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1"
+                >
+                  <ExternalLink className="w-3 h-3 text-sky-400 shrink-0" />
+                  <span>Terms</span>
                 </a>
                 <a
                   href="/delete-account.html"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="py-2.5 px-3 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5"
+                  className="py-2.5 px-2 border border-slate-700 rounded-xl text-slate-300 text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
-                  Web Deletion Request
+                  <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>Delete Data</span>
                 </a>
               </div>
 
@@ -1250,7 +1268,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              Deleting your account permanently removes your login, health profile, saved scans, daily food logs, and usage records from Supabase and this device. Prior beta feedback is anonymized.
+              Deleting your account permanently removes your login, health profile, saved family profiles, saved scans, daily food logs, and usage records from Supabase and this device. Prior beta feedback is anonymized.
             </p>
 
             <div>

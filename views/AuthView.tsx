@@ -235,7 +235,7 @@ const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess, onBackToGuest }) => 
                     onChange={(e) => setEmail(e.target.value)}
                     disabled={loading}
                     className="w-full bg-slate-950/80 border border-white/15 rounded-[1.15rem] p-3.5 text-white focus:border-emerald-400 outline-none disabled:opacity-50 font-semibold placeholder:text-slate-500"
-                    placeholder="you@example.com"
+                    placeholder="Enter your email address"
                   />
                 </div>
                 <div className="space-y-1.5">

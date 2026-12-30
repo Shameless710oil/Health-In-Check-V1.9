@@ -21,7 +21,8 @@ import {
   Calculator,
   Footprints,
   Repeat,
-  Users
+  Users,
+  Flag
 } from 'lucide-react';
 import { KNOWLEDGE_BASE, SAMPLE_QUOTES } from '../constants';
 import { shareOrDownloadReportCard } from '../services/shareCardService';
@@ -241,6 +242,9 @@ const Report: React.FC<ReportProps> = ({
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [copiedSwaps, setCopiedSwaps] = useState(false);
+  const [showFlagForm, setShowFlagForm] = useState(false);
+  const [flagNote, setFlagNote] = useState('');
+  const [flagStatus, setFlagStatus] = useState<'idle' | 'submitting' | 'sent' | 'error'>('idle');
 
   const isLocalhost =
     typeof window !== 'undefined' &&
@@ -249,7 +253,30 @@ const Report: React.FC<ReportProps> = ({
   useEffect(() => {
     setRandomQuote(SAMPLE_QUOTES[Math.floor(Math.random() * SAMPLE_QUOTES.length)]);
     setSimulatedRecalls(report.recalls || []);
+    setShowFlagForm(false);
+    setFlagNote('');
+    setFlagStatus('idle');
   }, [report]);
+
+  const handleSubmitAiFlag = async () => {
+    setFlagStatus('submitting');
+    const summaryText = `[AI_INACCURACY] Product: ${report.product_name || 'Unknown'} | Score: ${report.overall_score}/100 | Note: ${flagNote.trim() || 'User flagged AI analysis as inaccurate'}`;
+    try {
+      const response = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'BUG', message: summaryText }),
+      });
+      if (!response.ok) {
+        throw new Error('Failed to submit report');
+      }
+      setFlagStatus('sent');
+      setShowFlagForm(false);
+      setFlagNote('');
+    } catch {
+      setFlagStatus('error');
+    }
+  };
 
   const toggleSimulation = () => {
     if (simulatedRecalls.length > 0) {
@@ -708,6 +735,9 @@ const Report: React.FC<ReportProps> = ({
               </div>
             ))}
           </div>
+          <p className="mt-4 text-xs text-slate-300 leading-relaxed">
+            For educational awareness only — not medical or pharmacy advice. Always confirm food–medication interactions with your doctor or pharmacist.
+          </p>
         </div>
       )}
 
@@ -917,6 +947,80 @@ const Report: React.FC<ReportProps> = ({
         </div>
       )}
 
+      {/* AI-ASSISTED CONTENT NOTICE & INACCURACY REPORT (Google Play AI Policy) */}
+      <div className="mb-8 rounded-3xl bg-slate-900/90 border border-slate-700/80 p-5 space-y-3 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-sky-300">
+              AI-Assisted Educational Analysis
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Generated with Google Gemini AI and public reference databases. Not a medical device — always verify the physical ingredient label.
+            </p>
+          </div>
+          {flagStatus === 'sent' ? (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-950 border border-emerald-500/40 text-emerald-200 text-xs font-bold shrink-0"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Report Submitted
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setShowFlagForm((prev) => !prev);
+                if (flagStatus === 'error') setFlagStatus('idle');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold transition-colors shrink-0"
+            >
+              <Flag className="w-3.5 h-3.5 text-amber-400" />
+              <span>Report Inaccurate Result</span>
+            </button>
+          )}
+        </div>
+
+        {showFlagForm && (
+          <div className="pt-2 border-t border-slate-800 space-y-2.5">
+            <label htmlFor="ai-flag-note" className="block text-xs font-semibold text-slate-200">
+              What looked inaccurate or inappropriate? (optional)
+            </label>
+            <textarea
+              id="ai-flag-note"
+              rows={2}
+              maxLength={400}
+              value={flagNote}
+              onChange={(e) => setFlagNote(e.target.value)}
+              placeholder="e.g., Missed an allergen on the label, wrong ingredient, or unclear summary..."
+              className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+            {flagStatus === 'error' && (
+              <p role="alert" className="text-xs text-rose-300 font-semibold">
+                Unable to send report right now. Please try again shortly.
+              </p>
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowFlagForm(false)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={flagStatus === 'submitting'}
+                onClick={handleSubmitAiFlag}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+              >
+                {flagStatus === 'submitting' ? 'Submitting...' : 'Submit Report'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       <button
         type="button"
         onClick={handleRestart}
@@ -927,8 +1031,8 @@ const Report: React.FC<ReportProps> = ({
       </button>
 
       <div className="mt-16 text-center text-[10px] text-slate-400 max-w-sm mx-auto space-y-4 font-black uppercase tracking-[0.3em] leading-loose opacity-75">
-        <p>Liability Protection: Analysis synthesized by non-sentient watchdog agents. Verify against physical labeling.</p>
-        <p>&copy; 2026 Chad Willingham // Health-In-Check Neural Engine</p>
+        <p>AI-assisted educational analysis — not a medical device. Always verify against physical product labeling.</p>
+        <p>&copy; 2026 Chad Willingham // Health-In-Check</p>
       </div>
     </div>
   );
